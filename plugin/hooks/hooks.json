@@ -6,6 +6,9 @@
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }
     ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
+    ],
     "PreToolUse": [
       { "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
     ],

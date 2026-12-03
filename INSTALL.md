@@ -45,12 +45,13 @@ If installing or updating fails or keeps hitting permission or sandbox errors, s
    - Exit 0: done. Exit 2: make the `TODO` edits it prints yourself, keeping them dev only.
    - An `OLD` line means the old stift is still set up: see the upgrade section above.
    - Its `Telemetry:` line says whether the person has answered the telemetry question. The answer is the person's to give, since it decides whether their code leaves their machine: never answer it or choose for them. When it says `not answered`, tell them in one line that nothing is sent until they answer, and that they can run `stift telemetry` (with the same exec) in their own terminal to choose.
+   - Known limits to mention only when they apply: on Next.js, a custom server (`next({ dev: true })`) blocks the overlay; Safari blocks it under `next dev --experimental-https` (use Chrome or Firefox).
    - Setup ends by downloading the prompt's word recognition model (about 65 MB, once, into `~/.stift/l2`). A `Couldn't download` line means only literal words are recognized until setup runs again; everything else works.
 2. Find the dev server for the app: one already running (`lsof -nP -iTCP -sTCP:LISTEN`; Next.js usually listens on 3000, Vite on 5173), which picks up the config change by itself. If none runs, start the project's dev script (`pnpm dev`, `npm run dev`, …) in the background and read its URL from the output.
 
 ## 3. Tell the person
 
-Write exactly this, with the app's URL in place of `<URL>` and the exec you ran setup with (`npx`, `pnpm exec`, `yarn` or `bunx`) in place of `<exec>`, and nothing else: no list of what changed or explanation of the integration. Answer those when the person asks.
+Write exactly this, with the app's URL in place of `<URL>` and your setup command with `remove` for `setup` (`npx stift remove`, `pnpm exec stift remove`, `yarn stift remove` or `bunx stift remove`) in place of `<remove>`, and nothing else: no list of what changed or explanation of the integration. Answer those when the person asks.
 
 **stift is ready.** Open <URL>.
 
@@ -58,7 +59,7 @@ Write exactly this, with the app's URL in place of `<URL>` and the exec you ran 
 - Point at anything on the page and say what should change. Double-click text to edit it directly.
 - Keep a Claude Code session open in this project: it makes your changes.
 
-Cmd+Z undoes the last change. `<exec> stift remove` in the app's folder takes stift out again.
+Cmd+Z undoes the last change. `<remove>` in the app's folder takes stift out again.
 
 Then offer, in one line, to make comments faster with Sonnet at low effort (`"model": "sonnet"` and `"effortLevel": "low"` in `.claude/settings.local.json`; comments are small, located edits). Set it only after a yes.
 

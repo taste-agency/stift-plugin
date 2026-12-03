@@ -13,7 +13,9 @@
 // hooks on finding no session mark (shared.mjs, sessionMark) before they read their input or load anything else, the
 // SessionStart hook on finding no package.json that lists stift.
 //
-//   listen.mjs tool         PreToolUse hook, for edits and shell commands only: tells the bridge which file is about to
+//   listen.mjs tool         UserPromptSubmit hook: tells the bridge a turn starts, so it knows whether a wake started
+//                           it (the prompt is then stift's brief) or the user did.
+//                           PreToolUse hook, for edits and shell commands only: tells the bridge which file is about to
 //                           be edited. As the PostToolUse hook of an edit, it passes on what the tool was told to do and
 //                           the file as it read it, so the bridge takes this edit alone for the comment's (for undo,
 //                           and to judge whether it stayed). It never blocks the tool call.
@@ -57,6 +59,7 @@ function wake(text) {
 if (mode === 'tool') {
   const t = input.tool_input ?? {}
   const e = { tool: input.tool_name, file: t.file_path ?? t.notebook_path, id: input.tool_use_id }
+  if (input.hook_event_name === 'UserPromptSubmit') e.prompt = String(input.prompt ?? '').slice(0, 8000)
   // After an edit: what the tool was told to do, and the file as it read it when it wrote (Claude Code's originalFile).
   if (input.hook_event_name === 'PostToolUse') {
     const r = input.tool_response
@@ -73,7 +76,7 @@ if (mode === 'wait') {
     // Before the hook's timeout, wake the session once with nothing to do, so its next Stop hook waits again.
     if (left <= 0) wake('stift: still listening for comments. End your turn without writing anything.')
     try {
-      const r = await call('/wait', { holdMs: Math.min(HOLD_MS, left), start: !!start }, Math.min(HOLD_MS, left) + 15_000)
+      const r = await call('/wait', { holdMs: Math.min(HOLD_MS, left), start: !!start, last: input.last_assistant_message?.slice(-4000) }, Math.min(HOLD_MS, left) + 15_000)
       failures = 0
       if (r?.kind === 'wake') wake(r.text)
       if (r?.kind === 'idle') continue

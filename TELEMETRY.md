@@ -17,7 +17,7 @@ Run `stift telemetry` to see your answer and change it. It's kept on this machin
 ## What
 
 - **Usage:** sessions (start, end, how long), comments, held comments, text edited in place, undo and redo, and wakes that had to be repeated. With each: your operating system, Node and Claude Code versions.
-- **Structure:** the HTML tag a comment points at, file types, how many files a change touched, whether a turn ran a shell command, whether a comment carried a value set with a control, and whether the page's word recognition model ran.
+- **Structure:** the HTML tag a comment points at (and how many elements it is about), file types, how many files a change touched, whether a turn ran a shell command, whether a comment carried a value set with a control, and whether the page's word recognition model ran.
 - **Content** (only with *Usage and comment text*): the text of each comment. **It can include snippets of your source code.**
 - **Identity:** a random ID made on this machine when you say yes, kept in the same file and deleted when you say No. No name, email or account.
 - **Test runs:** runs an agent drives are marked with which agent it was, and runs from a stift development checkout are marked too, so the stift team can leave them out. Runs an agent drives never send comment text, whatever you answered.

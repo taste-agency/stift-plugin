@@ -151,4 +151,5 @@ export async function cli() {
   console.log(level ? `Stored: ${ANSWERS[level]}.${off(process.env) ? ` ${state()} still wins.` : ''}` : 'Nothing changed.')
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await cli()
+// No top-level await: Next.js require()s a next.config.ts, and with it this module (next.mjs → dev.mjs).
+if (process.argv[1] === fileURLToPath(import.meta.url)) cli()

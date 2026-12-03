@@ -13,15 +13,24 @@ export const DIR = path.join(os.homedir(), '.stift')
  * What the dev server (the npm package) and the bridge (the plugin) say to each other, as semver. They update apart,
  * and understand each other while the major version is the same, and before 1.0 the minor one.
  * 0.2.0-alpha: a comment's `pinned` (values set with a control, in brackets) and `l2`. Before it: the integer 1.
+ * 0.2.1-alpha: a comment's `targets`, every element it is about (`target` stays the first). A 0.2.0 bridge reads
+ * only `target`, so the dev server writes the others into the comment's text for it (dev.mjs).
  */
-export const PROTOCOL = '0.2.0-alpha'
+export const PROTOCOL = '0.2.1-alpha'
 
-/** [major, minor] of a protocol; the integer one from before semver, n, as 0.n; anything else as 0.0. */
-const version = (v) => (typeof v === 'number' ? [0, v] : (/^(\d+)\.(\d+)\.\d+(?:-[0-9A-Za-z.-]+)?$/.exec(v ?? '')?.slice(1).map(Number) ?? [0, 0]))
+/** [major, minor, patch] of a protocol; the integer one from before semver, n, as 0.n.0; anything else as 0.0.0. */
+const version = (v) => (typeof v === 'number' ? [0, v, 0] : (/^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(v ?? '')?.slice(1).map(Number) ?? [0, 0, 0]))
 /** How `v` stands to this protocol: below 0 older, above 0 newer, 0 when they understand each other. */
 export function against(v) {
   const [a, b] = version(v), [x, y] = version(PROTOCOL)
   return a !== x ? a - x : a === 0 ? b - y : 0
+}
+
+/** Whether the bridge `b` speaks protocol `v` or a later one that understands it: for additions within a minor version. */
+export function speaks(b, v) {
+  const have = version(b.semver ?? b.protocol), want = version(v)
+  const i = have.findIndex((n, k) => n !== want[k])
+  return i < 0 || have[i] > want[i]
 }
 
 /** Which side is behind when a bridge speaks another protocol: 'plugin' or 'package'; null when they understand each other. */

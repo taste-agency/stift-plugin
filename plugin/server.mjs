@@ -15,7 +15,7 @@ const INFO = {
   capabilities: { tools: {} },
   serverInfo: { name: 'stift', version: '0.0.0' },
   instructions:
-    'stift turns comments from the browser overlay into code changes. It wakes this session with each comment (a `stift:` message): make the change yourself, then end your turn with the ▶ lines it asks for as your only text.',
+    'stift turns comments from the browser overlay into code changes. It wakes this session with each comment (a `stift:` message): make the change yourself, loading a matching skill first when it asks for design judgment, then end your turn with the ▶ lines it asks for as your only text.',
 }
 const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
 
