@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait", "start"], "timeout": 86400, "asyncRewake": true }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
+    ]
+  }
+}

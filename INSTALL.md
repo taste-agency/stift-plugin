@@ -1,32 +1,32 @@
 # Set up stift in this project
 
-You are a coding agent in the person's project. stift lets them comment on their running web app in the browser; each comment becomes a change made by a Claude Code session and a commit on the branch they have checked out, and any of them can be undone. Set it up in this conversation, then tell them how to start. Don't ask questions you can answer yourself, never stop to ask for a restart or reload, and don't commit anything.
+You are a coding agent in the person's project. stift lets them comment on their running web app in the browser; the Claude Code session open in the project makes each change, and any of them can be undone. Set it up in this conversation, then tell them how to start. Don't ask questions you can answer yourself, never stop midway to ask for a restart or reload, and don't commit anything.
 
-stift is an alpha, free to use by invitation. It sends usage data to the stift team, and with the person's yes also their comments and Claude's work on them: https://getstift.vercel.app/telemetry.md says what and how to turn it off.
-
-`STIFT` below means the folder Claude Code keeps the stift marketplace in once step 1 has run: `~/.claude/plugins/marketplaces/stift` (use its absolute path).
+stift is an alpha, free to use. It has two parts: the `@taste-agency/stift` npm package in the app (dev only), and the `stift` Claude Code plugin, which listens only in projects whose `package.json` lists the package. It sends nothing to the stift team until the person answers one question about telemetry in their own terminal: https://getstift.vercel.app/telemetry.md says what each answer sends.
 
 ## 0. Check the prerequisites
 
 Check these first, and if one is missing, say which in one line, how to get it, and stop:
 
-- **Node.js 22 or later:** `node --version`.
-- **Git:** `git --version`, and the project is a Git repository (`git rev-parse --show-toplevel`).
+- **Node.js 18 or later:** `node --version`.
 - **Claude Code:** `claude --version` (in the Claude Code desktop app, `claude` may not be on PATH: use `"$CLAUDE_CODE_EXECPATH"` in its place, here and below).
-- **A React app on Vite or Next.js:** a `vite.config.*` or `next.config.*` with `react` in its `package.json`, at the root or in a subfolder. stift supports nothing else for now.
+- **A React app on Vite 6 or later, or Next.js 15 or later:** a `vite.config.*` or `next.config.*` next to a `package.json` that lists `react`, at the root or in a subfolder. That folder is **the app** below. stift supports nothing else for now.
+
+## Upgrading from the old stift
+
+If the app has a `.stift/` folder, or its Vite or Next.js config imports from `./.stift/`, the old stift is set up here. Take it out first, with the old plugin's own remove: if `~/.claude/plugins/marketplaces/stift/packages/claude-plugin/dist/stift.mjs` exists, run `node <that file> remove` from the project root (add `--dir <app>` when it asks). Otherwise tell the person to run `/stift:remove` in Claude Code before updating the plugin, and stop. Old commits and branches stay as they are.
 
 ## 1. Install or update the plugin
 
-Claude Code doesn't update plugins from third-party marketplaces by itself, so do it here every time. See where `stift` comes from with `claude plugin marketplace list`, and which version is installed with `claude plugin list --json` (the `version` of `stift@stift`):
+Claude Code doesn't update plugins from third-party marketplaces by itself, so do it here every time. See where `stift` comes from with `claude plugin marketplace list`:
 
-- **From `taste-agency/stift-plugin`:** update it, even when you already have the stift tools (`mcp__plugin_stift_bridge__start_listening`):
+- **From `taste-agency/stift-plugin`:** update it:
 
   ```sh
   claude plugin marketplace update stift
   claude plugin update stift@stift
   ```
 
-  Compare the version before and after. If it changed, this conversation still runs the old version: treat `/stift:setup` and `/stift:start` as not available in this conversation, and use the command-line steps in steps 2 and 4, which run the updated files under `STIFT`.
 - **From anywhere else** (another GitHub repository such as `taste-agency/stift`, or a local directory): replace it with `claude plugin uninstall stift@stift` and `claude plugin marketplace remove stift`, then install it as below.
 - **Not there:** install it from its public GitHub marketplace:
 
@@ -35,36 +35,33 @@ Claude Code doesn't update plugins from third-party marketplaces by itself, so d
   claude plugin install stift@stift
   ```
 
-Check with `claude plugin list` that `stift@stift` shows as enabled. Then ask the person this one question, with "Yes" as the first, preselected option: "Turn on auto-update for stift? Claude Code would fetch new stift versions by itself in the background; they load in your next session." Options: "Yes, turn it on" and "No". Record the answer with `node STIFT/packages/claude-plugin/dist/stift.mjs auto-update yes` (or `no`): it sets `autoUpdate` on `extraKnownMarketplaces.stift` in the Claude Code user settings, changing nothing else. Ask it only when that command without `yes` or `no` says `unset`: `on` or `off` is an earlier answer, and `disabled` means Claude Code's environment turns plugin auto-update off (`DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), so the answer would change nothing.
+Check with `claude plugin list` that `stift@stift` shows as enabled. Then, unless the `stift` entry under `extraKnownMarketplaces` in `~/.claude/settings.json` already has `autoUpdate`, ask the person this one question, with "Yes" as the first, preselected option: "Keep stift up to date automatically?" Options: "Yes" and "No". Record the answer as `"autoUpdate": true` (or `false`) on that entry, adding the entry as `{ "source": { "source": "github", "repo": "taste-agency/stift-plugin" } }` if it isn't there, and change nothing else in the file. Skip the question when `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set: Claude Code then updates no plugins, so the answer would change nothing.
 
-If installing or updating fails or keeps hitting permission or sandbox errors, say in one line what failed and carry on with step 2 if `STIFT` exists: setup works without the plugin, and the person can install it later.
+If installing or updating fails or keeps hitting permission or sandbox errors, say in one line what failed and carry on with step 2: the package works without the plugin, and the person can install it later.
 
-## 2. Add the integration and check it
+## 2. Add the package to the app
 
-If `/stift:setup` is available in this conversation, follow it. A plugin installed or updated in step 1 loads only in the next conversation or after `/reload-plugins`, so otherwise do the same from the command line:
-
-1. From the project root, run `node STIFT/packages/claude-plugin/dist/stift.mjs setup` (add `--dir <app>` in a monorepo when it asks). It detects Vite or Next.js, copies a dev-only adapter into `<app>/.stift/` (moving an older `<app>/stift/` there), wraps the Vite or Next.js config, and allows the stift tools in `.claude/settings.local.json`.
+1. In the app's folder, add `@taste-agency/stift` as a dev dependency with the project's package manager (by its lockfile: `pnpm add -D @taste-agency/stift`, `npm install -D @taste-agency/stift`, `yarn add -D @taste-agency/stift` or `bun add -d @taste-agency/stift`). Then, in the same folder, run its setup with that package manager (`pnpm exec stift setup`, `npx stift setup`, `yarn stift setup` or `bunx stift setup`). It adds stift to the Vite or Next.js config, dev only, and allows file edits in the project's `.claude/settings.local.json`, so a comment's change doesn't stop at a permission prompt.
    - Exit 0: done. Exit 2: make the `TODO` edits it prints yourself, keeping them dev only.
-   - Exit 1 with "No Vite or Next.js app found": tell the person stift supports React apps on Vite or Next.js for now, and stop.
-   - When it printed a `Telemetry:` line (not "Telemetry is off."), ask the person this one question, with "Yes" as the first, preselected option: "Help improve stift by sharing what you ask for? stift would send your comment text, Claude's summaries and its tool calls, which can include code from this repository, to the stift team, who may use it to improve and train models. Usage and structure are sent either way. Details: https://getstift.vercel.app/telemetry.md" Options: "Yes, share it" and "No". Record the answer with `node STIFT/packages/claude-plugin/dist/stift.mjs telemetry --content yes` (or `no`).
+   - An `OLD` line means the old stift is still set up: see the upgrade section above.
+   - Its `Telemetry:` line says whether the person has answered the telemetry question. The answer is the person's to give, since it decides whether their code leaves their machine: never answer it or choose for them. When it says `not answered`, tell them in one line that nothing is sent until they answer, and that they can run `stift telemetry` (with the same exec) in their own terminal to choose.
+   - Setup ends by downloading the prompt's word recognition model (about 65 MB, once, into `~/.stift/l2`). A `Couldn't download` line means only literal words are recognized until setup runs again; everything else works.
 2. Find the dev server for the app: one already running (`lsof -nP -iTCP -sTCP:LISTEN`; Next.js usually listens on 3000, Vite on 5173), which picks up the config change by itself. If none runs, start the project's dev script (`pnpm dev`, `npm run dev`, …) in the background and read its URL from the output.
-3. Run `node STIFT/packages/claude-plugin/dist/stift.mjs check --url <dev server URL>` and fix what fails; each failure says what to do. The first page load can be slow; run it again once if it times out. A line saying no Claude Code session runs yet is expected here: the overlay appears once a session with the plugin is open in this project. Lines starting with `!` are about dev source maps: don't change the config for them on your own. Tell the user what stift loses without them (as the line says), show the exact dev-only change it prints, and make it only if they agree. Setup is complete either way.
 
 ## 3. Tell the person
 
-In a few lines, with the app's URL:
+Write exactly this, with the app's URL in place of `<URL>` and the exec you ran setup with (`npx`, `pnpm exec`, `yarn` or `bunx`) in place of `<exec>`, and nothing else: no list of what changed or explanation of the integration. Answer those when the person asks.
 
-- Open the app in the browser. stift's bar sits at the bottom of the page. Press **E** (or **C**, or the pencil on the bar) for Edit mode, click any element, and write what should change. Double-click text to change it in place. **V** goes back to View mode, where the page works as usual.
-- This conversation now listens for their changes (step 4). Every change needs a listening Claude Code session: if they close it, they run `/stift:start` in a new conversation in this project. Changes they make while no session listens are collected (the bar says "Not connected"); when a session connects again, stift asks them whether to apply them.
-- The bar's change count opens the list of changes; click one to jump to it.
-- Each comment becomes a commit on the branch they have checked out; stift never switches branches by itself, and the bar shows the branch and how far it is from its remote. Cmd+Z on the page or "undo the last change" in the session undoes the newest. Their own uncommitted edits stay uncommitted. **Publish** pushes the branch (never forced); its dropdown's **Pull request** moves the commits to a new branch, pushes it, and the session opens the pull request.
-- What changed in the project (`git status --short`): the `.stift/` folder and the config line are dev only; production builds don't include them. The integration stays local to their machine: `.stift/` is excluded in `.git/info/exclude`, the config edit stays an uncommitted change that rides along across branch switches, and stift never puts either into a comment commit, a push or a pull request.
-- To take stift out of the project again, they run `/stift:remove`: it undoes the config edit and removes `.stift/` and stift's local settings and state, and leaves their commits, branches and edits.
+**stift is ready.** Open <URL>.
+
+- Press **C** to comment, **V** to view.
+- Point at anything on the page and say what should change. Double-click text to edit it directly.
+- Keep a Claude Code session open in this project: it makes your changes.
+
+Cmd+Z undoes the last change. `<exec> stift remove` in the app's folder takes stift out again.
+
+Then offer, in one line, to make comments faster with Sonnet at low effort (`"model": "sonnet"` and `"effortLevel": "low"` in `.claude/settings.local.json`; comments are small, located edits). Set it only after a yes.
 
 ## 4. Start listening
 
-Finish by listening for changes in this same conversation, so the person can start editing right away. Listening arms and ends the turn; stift then wakes the conversation with each change.
-
-- If `/stift:start` is available here, follow it now (`/stift:stop` stops it).
-- Otherwise, because the plugin was installed or updated in step 1 and loads only in the next conversation, start it from the command line: from the project root, run `node STIFT/packages/claude-plugin/dist/stift.mjs start` with your Bash tool (in the foreground; it takes a few seconds) and follow what it prints. It runs stift's bridge and hooks for this conversation without the plugin loaded, until Claude Code exits, and says how to call stift's tools here.
-- Only if that fails, say in one line what failed, and as the last line of your message that they run `/reload-plugins` and then `/stift:start` (or `/stift:start` in a new conversation in this project).
+stift listens in Claude Code sessions that start after setup; this conversation started before it, so it doesn't listen yet. End your message with one line telling the person to restart it (`claude --continue` in this project keeps the conversation), or, in the desktop app, to open a new session in this project. With several sessions open in the project, the newest gets the comments.

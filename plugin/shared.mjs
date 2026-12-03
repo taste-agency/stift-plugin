@@ -1,0 +1,92 @@
+// Where the bridge and the things that reach it meet: one file per project folder under ~/.stift, written while
+// a session is open. The Vite plugin and the hooks look for it from their own folder upward, so an app in a subfolder
+// of the project finds it.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+export const DIR = path.join(os.homedir(), '.stift')
+
+/**
+ * What the dev server (the npm package) and the bridge (the plugin) say to each other, as semver. They update apart,
+ * and understand each other while the major version is the same, and before 1.0 the minor one.
+ * 0.2.0-alpha: a comment's `pinned` (values set with a control, in brackets) and `l2`. Before it: the integer 1.
+ */
+export const PROTOCOL = '0.2.0-alpha'
+
+/** [major, minor] of a protocol; the integer one from before semver, n, as 0.n; anything else as 0.0. */
+const version = (v) => (typeof v === 'number' ? [0, v] : (/^(\d+)\.(\d+)\.\d+(?:-[0-9A-Za-z.-]+)?$/.exec(v ?? '')?.slice(1).map(Number) ?? [0, 0]))
+/** How `v` stands to this protocol: below 0 older, above 0 newer, 0 when they understand each other. */
+export function against(v) {
+  const [a, b] = version(v), [x, y] = version(PROTOCOL)
+  return a !== x ? a - x : a === 0 ? b - y : 0
+}
+
+/** Which side is behind when a bridge speaks another protocol: 'plugin' or 'package'; null when they understand each other. */
+export const outdated = (b) => { const d = against(b.semver ?? b.protocol); return d < 0 ? 'plugin' : d > 0 ? 'package' : null }
+
+/** The folder's real path as Vite finds it: native, so Windows short names (RUNNER~1) are expanded. */
+export const real = (dir) => {
+  try {
+    return fs.realpathSync.native(dir)
+  } catch {
+    return path.resolve(dir)
+  }
+}
+
+/** A file's real path: its deepest existing folder resolved as `real` does, so also before the file exists. */
+export function realFile(file) {
+  const parent = path.dirname(file)
+  try {
+    return path.join(fs.realpathSync.native(parent), path.basename(file))
+  } catch {
+    return parent === file ? file : path.join(realFile(parent), path.basename(file))
+  }
+}
+
+/** A file of the project folder `dir` under ~/.stift: `json` is its session's bridge, others are the dev server's. Windows paths ignore case. */
+export const projectFile = (dir, ext) => path.join(DIR, `${crypto.createHash('sha1').update(process.platform === 'win32' ? real(dir).toLowerCase() : real(dir)).digest('hex').slice(0, 16)}.${ext}`)
+export const bridgeFile = (dir) => projectFile(dir, 'json')
+
+/** The bridge of the session open for the project `from` is in: { url, token, pid, dir }, or null. */
+export function findBridge(from) {
+  for (let dir = real(from); ; dir = path.dirname(dir)) {
+    try {
+      const b = JSON.parse(fs.readFileSync(bridgeFile(dir), 'utf8'))
+      process.kill(b.pid, 0) // throws when that session is gone
+      return b
+    } catch {}
+    if (dir === path.dirname(dir)) return null
+  }
+}
+
+/** The npm package's name: a project whose package.json lists it uses stift. */
+export const PACKAGE = '@taste-agency/stift'
+
+/**
+ * Whether the project at `dir` uses stift: a package.json there, or up to two folders below (an app in a monorepo),
+ * lists the package. Only such projects get a bridge; every other session stays idle.
+ */
+export function usesStift(dir, depth = 2) {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+    if (pkg.dependencies?.[PACKAGE] || pkg.devDependencies?.[PACKAGE]) return true
+  } catch {}
+  if (!depth) return false
+  let entries = []
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {}
+  return entries.some((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && usesStift(path.join(dir, e.name), depth - 1))
+}
+
+/**
+ * Exists while this Claude Code session has a bridge, so its hooks can exit at once otherwise (listen.mjs). Keyed by
+ * session ID, which the MCP server and the hooks both get; by `pid-<pid>` without one.
+ */
+export const sessionMark = (owner) => path.join(DIR, 'sessions', /^[\w-]{1,100}$/.test(owner.session ?? '') ? owner.session : `pid-${owner.pid}`)
+
+export const callBridge = (b, route, body, timeoutMs) =>
+  fetch(b.url + route, { method: 'POST', headers: { 'x-stift-token': b.token, 'x-stift-protocol': String(PROTOCOL) }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })

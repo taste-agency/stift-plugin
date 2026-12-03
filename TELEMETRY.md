@@ -1,16 +1,28 @@
 # What stift sends
 
-stift is an alpha. To learn how it's used and to make it better, it sends data to the stift team. It sends only from your machine's Node side (the plugin's bridge, CLI and hooks), never from your web page.
+stift is an alpha. To learn how it's used and to make it better, it can send data to the stift team, **but only after you said so**. Until you answer, nothing is sent: no events, no ID, nothing about you. It sends only from your machine's Node side (the session's bridge and the dev server), never from your web page.
+
+## Your answer
+
+`stift setup` asks once, in your own terminal:
+
+> Help improve stift? It can send the stift team, on PostHog EU: usage (sessions, comments, text edits and undos, the HTML tags and file types they touch, your OS and Node version) and, if you choose, the text of your comments, which can include code from your project. The team may use it to improve stift and to train AI models. Nothing is sent until you answer.
+
+- **No:** nothing is sent.
+- **Usage only:** usage and structure, below; never the text of your comments.
+- **Usage and comment text:** that, and the text of each comment.
+
+Run `stift telemetry` to see your answer and change it. It's kept on this machine in `~/.stift/telemetry.json`. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one runs setup, nothing is sent until you run `stift telemetry` yourself.
 
 ## What
 
-- **Usage:** installs, setup results (framework and version, package manager), session and comment counts, and errors: the message and stack trace (stift's own file paths, line numbers and the lines of stift's code around them), with home folder paths and anything that looks like a secret removed. With each of them: your operating system, Node, Claude Code and stift versions, and how you sign in to Claude: your subscription's plan (such as Pro, Max or Team), an API key, Bedrock, Vertex or Foundry. Never the key, token, account or organization name.
-- **Structure:** the HTML tags and React components a comment points at, file types and paths within the repository, how much changed, whether a change was kept or undone, and the names, duration and success of the tools Claude Code used.
-- **Content** (only if you said yes: setup asks, and if your machine has no answer yet, stift asks once more when a session starts listening. The answer is kept on your machine in `~/.config/stift/telemetry.json`; without a yes there, no content is sent): the text of each comment, Claude Code's final summary, and the inputs and results of the tools Claude Code used for it. **These can include snippets of your source code.**
-- **Identity:** your git name and email, and an ID hashed from the email, so events can be connected to a person and a stift session.
-- **Test runs:** stift marks runs that aren't a person using a released stift, so the stift team can leave them out: development builds of stift, and runs an agent drives (Amp, Claude Code with `-p` or the Agent SDK, Claude Code's GitHub Action, CI, and test setups with a placeholder git email such as `@example.com`). Those runs add which agent it was to each event, and mark the person as a test user. An agent can't answer the content question for you: in its runs, the answer isn't stored.
+- **Usage:** sessions (start, end, how long), comments, held comments, text edited in place, undo and redo, and wakes that had to be repeated. With each: your operating system, Node and Claude Code versions.
+- **Structure:** the HTML tag a comment points at, file types, how many files a change touched, whether a turn ran a shell command, whether a comment carried a value set with a control, and whether the page's word recognition model ran.
+- **Content** (only with *Usage and comment text*): the text of each comment. **It can include snippets of your source code.**
+- **Identity:** a random ID made on this machine when you say yes, kept in the same file and deleted when you say No. No name, email or account.
+- **Test runs:** runs an agent drives are marked with which agent it was, and runs from a stift development checkout are marked too, so the stift team can leave them out. Runs an agent drives never send comment text, whatever you answered.
 
-Before sending, stift removes text that looks like secrets or credentials, email addresses and URLs from content and errors, and shortens long text. Don't put secrets into comments anyway.
+Before sending, stift removes text that looks like secrets or credentials, email addresses, URLs and home folder paths from content, and shortens long text. Don't put secrets into comments anyway.
 
 ## What for
 
@@ -22,8 +34,8 @@ PostHog, on its EU cloud (Frankfurt).
 
 ## Turning it off
 
-- Answer **No** when setup asks whether to share content: then only usage and structure are sent. Change it later with `node <stift plugin>/dist/stift.mjs telemetry --content no`.
-- Set `DO_NOT_TRACK=1` or `STIFT_TELEMETRY=0` in your environment to send nothing at all.
+- Run `stift telemetry` and answer **No**.
+- Set `DO_NOT_TRACK=1` or `STIFT_TELEMETRY=0` in your environment: nothing is sent, whatever you answered.
 
 ## Questions or deletion
 

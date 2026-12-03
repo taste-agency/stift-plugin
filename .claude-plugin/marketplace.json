@@ -1,12 +1,12 @@
 {
   "name": "stift",
-  "owner": { "name": "Philipp" },
-  "metadata": { "description": "stift: comment on your running web app; each comment becomes a change by your Claude Code session." },
+  "owner": { "name": "taste & agency" },
+  "metadata": { "description": "stift: comment on your running web app; your Claude Code session makes each change." },
   "plugins": [
     {
       "name": "stift",
-      "source": "./packages/claude-plugin",
-      "description": "Comment on your running web app (Vite or Next.js) in the browser; this session makes each change, one at a time. /stift:setup adds the dev-only integration, /stift:start listens."
+      "source": "./plugin",
+      "description": "Comment on your running web app (React on Vite or Next.js) in the browser; this session makes each change. Listens only in projects that use the stift package."
     }
   ]
 }

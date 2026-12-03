@@ -1,0 +1,13 @@
+{
+  "name": "stift",
+  "version": "0.5.0-alpha",
+  "description": "Comment on your running web app in the browser; this Claude Code session makes each change. Listens only in projects whose package.json lists stift.",
+  "mcpServers": {
+    "bridge": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server.mjs"
+      ]
+    }
+  }
+}
