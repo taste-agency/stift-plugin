@@ -15,6 +15,8 @@ export const DIR = path.join(os.homedir(), '.stift')
  * 0.2.0-alpha: a comment's `pinned` (values set with a control, in brackets) and `l2`. Before it: the integer 1.
  * 0.2.1-alpha: a comment's `targets`, every element it is about (`target` stays the first). A 0.2.0 bridge reads
  * only `target`, so the dev server writes the others into the comment's text for it (dev.mjs).
+ * The idle mark (`idleFile`) needs no new version: a dev server that doesn't read it and a plugin that doesn't write
+ * it both see "no session", as before.
  */
 export const PROTOCOL = '0.2.1-alpha'
 
@@ -60,10 +62,22 @@ export const projectFile = (dir, ext) => path.join(DIR, `${crypto.createHash('sh
 export const bridgeFile = (dir) => projectFile(dir, 'json')
 
 /** The bridge of the session open for the project `from` is in: { url, token, pid, dir }, or null. */
-export function findBridge(from) {
+export const findBridge = (from) => findUp(from, bridgeFile)
+
+/**
+ * Written by the plugin's MCP server in a session that has no bridge, because its project doesn't list stift (yet):
+ * { pid, session, dir }, removed when the bridge starts or the session ends. With it the dev server tells "a session
+ * with the plugin is open here, but doesn't listen" from "no session". One per project folder: the newest idle session's.
+ */
+export const idleFile = (dir) => projectFile(dir, 'idle')
+/** The idle mark of the session open for the project `from` is in, or null. */
+export const findIdle = (from) => findUp(from, idleFile)
+
+/** The file `fileOf(dir)` of `from` or the nearest folder above it whose process (`pid`) still runs, parsed; or null. */
+function findUp(from, fileOf) {
   for (let dir = real(from); ; dir = path.dirname(dir)) {
     try {
-      const b = JSON.parse(fs.readFileSync(bridgeFile(dir), 'utf8'))
+      const b = JSON.parse(fs.readFileSync(fileOf(dir), 'utf8'))
       process.kill(b.pid, 0) // throws when that session is gone
       return b
     } catch {}
@@ -75,21 +89,30 @@ export function findBridge(from) {
 export const PACKAGE = '@taste-agency/stift'
 
 /**
- * Whether the project at `dir` uses stift: a package.json there, or up to two folders below (an app in a monorepo),
- * lists the package. Only such projects get a bridge; every other session stays idle.
+ * The folders where a package.json can make the project at `dir` use stift: `dir` and its folders up to `depth` below
+ * (apps in a monorepo), leaving out hidden ones and node_modules.
  */
-export function usesStift(dir, depth = 2) {
+export function appDirs(dir, depth = 2) {
+  let entries = []
+  if (depth)
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {}
+  return [dir, ...entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules').flatMap((e) => appDirs(path.join(dir, e.name), depth - 1))]
+}
+
+/** Whether the package.json in `dir` lists the package. */
+function listsStift(dir) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
-    if (pkg.dependencies?.[PACKAGE] || pkg.devDependencies?.[PACKAGE]) return true
-  } catch {}
-  if (!depth) return false
-  let entries = []
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {}
-  return entries.some((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && usesStift(path.join(dir, e.name), depth - 1))
+    return !!(pkg.dependencies?.[PACKAGE] || pkg.devDependencies?.[PACKAGE])
+  } catch {
+    return false
+  }
 }
+
+/** Whether the project at `dir` uses stift: a package.json in one of its `appDirs` lists the package. Only such projects get a bridge. */
+export const usesStift = (dir) => appDirs(dir).some(listsStift)
 
 /**
  * Exists while this Claude Code session has a bridge, so its hooks can exit at once otherwise (listen.mjs). Keyed by

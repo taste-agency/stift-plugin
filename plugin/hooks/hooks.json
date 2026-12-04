@@ -6,14 +6,26 @@
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }
     ],
+    "StopFailure": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }
+    ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] },
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
     ],
     "PreToolUse": [
-      { "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
+      { "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] },
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
     ],
     "PostToolUse": [
-      { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] }
+      { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] },
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
+    ],
+    "PostToolUseFailure": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
     ]
   }
 }

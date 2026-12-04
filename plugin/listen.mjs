@@ -5,9 +5,9 @@
 //                           the next comments, which wakes the idle session. Waiting costs no model turns. A newer
 //                           hook replaces this one, which then exits quietly.
 //   listen.mjs wait start   the same as a SessionStart hook, so a session that just opened is woken too. It first
-//                           waits for the session's bridge, which starts after this hook. asyncRewake is documented
-//                           for Stop, not here: if the wake doesn't start a turn, the bridge hands the comments to
-//                           the next Stop hook (bridge.mjs, requeue).
+//                           waits for the session's bridge, which starts after this hook. asyncRewake wakes an idle
+//                           session from any hook (seen on Claude Code 2.1.332); should a wake not start a turn
+//                           (an older version), the bridge hands the comments to the next Stop hook (bridge.mjs, requeue).
 //
 // In a session without a bridge (any project that doesn't use stift), every hook exits at once: the Stop and tool
 // hooks on finding no session mark (shared.mjs, sessionMark) before they read their input or load anything else, the
@@ -18,7 +18,13 @@
 //                           PreToolUse hook, for edits and shell commands only: tells the bridge which file is about to
 //                           be edited. As the PostToolUse hook of an edit, it passes on what the tool was told to do and
 //                           the file as it read it, so the bridge takes this edit alone for the comment's (for undo,
-//                           and to judge whether it stayed). It never blocks the tool call.
+//                           and to judge whether it stayed). It blocks only the shell commands a comment's turn must
+//                           not run: git writes, formatters, the dev server (bridge.mjs, forbidden).
+//   listen.mjs activity     UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse and PostToolUseFailure, run
+//                           in the background (`async`): tells the bridge what the session does now, for the tab's
+//                           light and word (activity.mjs). Gated like the tool hooks.
+//   listen.mjs wait         also the StopFailure hook: a turn an API error ended fires that instead of Stop. Listening
+//                           goes on, and the bridge calls that turn failed instead of handing its comments over again.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -40,7 +46,7 @@ const HOLD_MS = 240_000
 let raw = ''
 for await (const chunk of process.stdin) raw += chunk
 const input = JSON.parse(raw || '{}')
-const who = { session: input.session_id, pid: Number(process.env.CLAUDE_PID ?? process.ppid) }
+const who = { session: input.session_id, pid: Number(process.env.CLAUDE_PID ?? process.ppid), prompt: input.prompt_id }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 if (start && !usesStift(process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd())) process.exit(0)
 
@@ -58,7 +64,7 @@ function wake(text) {
 
 if (mode === 'tool') {
   const t = input.tool_input ?? {}
-  const e = { tool: input.tool_name, file: t.file_path ?? t.notebook_path, id: input.tool_use_id }
+  const e = { tool: input.tool_name, file: t.file_path ?? t.notebook_path, command: t.command, id: input.tool_use_id }
   if (input.hook_event_name === 'UserPromptSubmit') e.prompt = String(input.prompt ?? '').slice(0, 8000)
   // After an edit: what the tool was told to do, and the file as it read it when it wrote (Claude Code's originalFile).
   if (input.hook_event_name === 'PostToolUse') {
@@ -66,18 +72,32 @@ if (mode === 'tool') {
     Object.assign(e, { ran: true, input: { old_string: t.old_string, new_string: t.new_string, replace_all: t.replace_all, edits: t.edits, content: t.content } })
     if (r && typeof r === 'object' && 'originalFile' in r) e.original = r.originalFile
   }
-  await call('/event', e, 1500).catch(() => null)
+  const r = await call('/event', e, 1500).catch(() => null)
+  // During a comment's turn the bridge refuses a few shell commands (bridge.mjs, forbidden).
+  if (r?.deny && input.hook_event_name === 'PreToolUse')
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.deny } }))
+}
+
+if (mode === 'activity') {
+  const { describe } = await import('./activity.mjs')
+  const doing = describe(input)
+  const event = input.hook_event_name
+  if (doing) await call('/activity', { doing, id: input.tool_use_id, after: /^PostToolUse/.test(event), start: event === 'UserPromptSubmit' }, 1500).catch(() => null)
 }
 
 if (mode === 'wait') {
   const began = Date.now()
+  const failure = input.hook_event_name === 'StopFailure' ? String(input.error ?? 'unknown') : undefined
+  /** The hook's first poll: the turn ended just now (or the session opened). Later ones are this hook still waiting. */
+  let first = true
   for (let failures = 0; ; ) {
     const left = began + LISTEN_MS - Date.now()
     // Before the hook's timeout, wake the session once with nothing to do, so its next Stop hook waits again.
     if (left <= 0) wake('stift: still listening for comments. End your turn without writing anything.')
     try {
-      const r = await call('/wait', { holdMs: Math.min(HOLD_MS, left), start: !!start, last: input.last_assistant_message?.slice(-4000) }, Math.min(HOLD_MS, left) + 15_000)
+      const r = await call('/wait', { holdMs: Math.min(HOLD_MS, left), start: !!start, last: input.last_assistant_message?.slice(-4000), first, failure }, Math.min(HOLD_MS, left) + 15_000)
       failures = 0
+      if (r) first = false
       if (r?.kind === 'wake') wake(r.text)
       if (r?.kind === 'idle') continue
       // No bridge, or not this session's. A session that is just opening gets half a minute for its bridge to start.
