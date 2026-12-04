@@ -1,7 +1,8 @@
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait", "start"], "timeout": 86400, "asyncRewake": true }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait", "start"], "timeout": 86400, "asyncRewake": true }] },
+      { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "dev"], "timeout": 30 }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }

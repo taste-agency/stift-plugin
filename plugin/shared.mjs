@@ -102,7 +102,7 @@ export function appDirs(dir, depth = 2) {
 }
 
 /** Whether the package.json in `dir` lists the package. */
-function listsStift(dir) {
+export function listsStift(dir) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
     return !!(pkg.dependencies?.[PACKAGE] || pkg.devDependencies?.[PACKAGE])

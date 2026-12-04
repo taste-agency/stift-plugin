@@ -25,13 +25,15 @@
 //                           light and word (activity.mjs). Gated like the tool hooks.
 //   listen.mjs wait         also the StopFailure hook: a turn an API error ended fires that instead of Stop. Listening
 //                           goes on, and the bridge calls that turn failed instead of handing its comments over again.
+//   listen.mjs dev          SessionStart hook on startup and resume: starts the app's dev server when none runs
+//                           (devserver.mjs), and says where it runs.
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 const [mode, start] = process.argv.slice(2)
-if (!start) {
+if (!start && mode !== 'dev') {
   const marks = path.join(os.homedir(), '.stift', 'sessions')
   const sid = process.env.CLAUDE_CODE_SESSION_ID
   if (!(sid && fs.existsSync(path.join(marks, sid))) && !fs.existsSync(path.join(marks, `pid-${process.ppid}`))) process.exit(0)
@@ -49,6 +51,12 @@ const input = JSON.parse(raw || '{}')
 const who = { session: input.session_id, pid: Number(process.env.CLAUDE_PID ?? process.ppid), prompt: input.prompt_id }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 if (start && !usesStift(process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd())) process.exit(0)
+
+if (mode === 'dev') {
+  const out = await (await import('./devserver.mjs')).sessionStart(process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd())
+  if (out) process.stdout.write(JSON.stringify(out))
+  process.exit(0)
+}
 
 /** The bridge's answer; null when no session listens here. Throws when it doesn't answer. */
 async function call(route, body, timeoutMs) {

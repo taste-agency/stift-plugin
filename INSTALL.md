@@ -47,7 +47,7 @@ If installing or updating fails or keeps hitting permission or sandbox errors, s
    - Its `Telemetry:` line says whether the person has answered the telemetry question. The answer is the person's to give, since it decides whether their code leaves their machine: never answer it or choose for them. When it says `not answered`, tell them in one line that nothing is sent until they answer, and that they can run `stift telemetry` (with the same exec) in their own terminal to choose.
    - Known limits to mention only when they apply: on Next.js, a custom server (`next({ dev: true })`) blocks the overlay; Safari blocks it under `next dev --experimental-https` (use Chrome or Firefox).
    - Setup ends by downloading the prompt's word recognition model (about 65 MB, once, into `~/.stift/l2`). A `Couldn't download` line means only literal words are recognized until setup runs again; everything else works.
-2. Find the dev server for the app: one already running (`lsof -nP -iTCP -sTCP:LISTEN`; Next.js usually listens on 3000, Vite on 5173), which picks up the config change by itself. If none runs, start the project's dev script (`pnpm dev`, `npm run dev`, …) in the background and read its URL from the output.
+2. Find the dev server for the app: one already running (`lsof -nP -iTCP -sTCP:LISTEN`; Next.js usually listens on 3000, Vite on 5173), which picks up the config change by itself. If none runs, start the project's dev script (`pnpm dev`, `npm run dev`, …) in the background and read its URL from the output. From the next session on, the plugin starts the app's `dev` script by itself when a session opens and no dev server runs.
 
 ## 3. Tell the person
 
