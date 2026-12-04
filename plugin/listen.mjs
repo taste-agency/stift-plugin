@@ -32,8 +32,19 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const [mode, start] = process.argv.slice(2)
-if (!start && mode !== 'dev') {
+const args = process.argv.slice(2)
+// A hook `stift start` wrote into the project's settings (standin.mjs) ends with the session it is for, and acts for
+// that session alone: every session in the project runs it. It talks only to that session's stand-in bridge.
+const tag = args.at(-1)?.startsWith('--stift-session=') ? args.pop().slice('--stift-session='.length).split(',') : null
+const [mode, start] = args
+if (tag) {
+  if (process.env.CLAUDE_CODE_SESSION_ID !== tag[0] && String(process.env.CLAUDE_PID ?? process.ppid) !== tag[1]) {
+    await (await import('./standin.mjs')).prune(process.env.CLAUDE_PROJECT_DIR ?? process.cwd(), Number(tag[1]))
+    process.exit(0)
+  }
+  // ConfigChange: Claude Code applied the hooks, which `stift start` waits for.
+  if (mode === 'ready') fs.mkdirSync(path.join(os.homedir(), '.stift', 'sessions'), { recursive: true }), fs.writeFileSync(path.join(os.homedir(), '.stift', 'sessions', `ready-${tag[1]}`), ''), process.exit(0)
+} else if (!start && mode !== 'dev') {
   const marks = path.join(os.homedir(), '.stift', 'sessions')
   const sid = process.env.CLAUDE_CODE_SESSION_ID
   if (!(sid && fs.existsSync(path.join(marks, sid))) && !fs.existsSync(path.join(marks, `pid-${process.ppid}`))) process.exit(0)
@@ -61,6 +72,7 @@ if (mode === 'dev') {
 /** The bridge's answer; null when no session listens here. Throws when it doesn't answer. */
 async function call(route, body, timeoutMs) {
   const b = findBridge(input.cwd ?? process.cwd())
+  if (tag && b?.standIn !== tag[0]) return null // the plugin took over: its own hooks serve the session
   const r = b && (await callBridge(b, route, { ...who, ...body }, timeoutMs))
   return r?.ok ? r.json() : null
 }

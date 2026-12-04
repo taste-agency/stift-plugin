@@ -4,7 +4,8 @@
 //
 //   GET  /events    a stream the dev server follows, so nothing polls: { listening, activity, doing } now and on every
 //                   change (`doing`: the step the session is at, for the tab, activity.mjs), and
-//                   { change: [{ path, before, after }] } when a turn ends (for undo)
+//                   { change: [{ path, before, after }] } when a turn ends (for undo; with no dev server following,
+//                   when the next one does)
 //   POST /comment   a comment from the page
 //   POST /wait      the Stop and SessionStart hooks' long poll: the queued comments, or `idle` when the hold ends.
 //                   A SessionStart wake rides on asyncRewake too. In case it doesn't start a turn (older Claude Code
@@ -81,13 +82,21 @@ export function simulate(tool, input, old) {
 }
 
 export class Bridge {
-  /** `owner`: the session this bridge belongs to, { session, pid }. Another session's hooks get nothing from it. */
-  constructor(projectDir, owner = {}, { wakeMs = 60_000, env } = {}) {
+  /**
+   * `owner`: the session this bridge belongs to, { session, pid }. Another session's hooks get nothing from it.
+   * `standIn`: this bridge stands in for the plugin in the session that ran setup (standin.mjs). Its bridge file says
+   * so, and it writes no session mark: that session's hooks come from its settings file and are gated on its ID, and
+   * the plugin's hooks, should it load there, must not take this bridge for their own.
+   */
+  constructor(projectDir, owner = {}, { wakeMs = 60_000, env, standIn = false } = {}) {
     this.dir = real(projectDir)
     this.owner = owner
+    this.standIn = standIn
     this.token = crypto.randomBytes(24).toString('base64url')
     this.server = null
     this.followers = new Set()
+    /** Changes that ended a turn while no dev server followed (one restarting): the next one to follow gets them, for undo. */
+    this.unsent = []
     /** Comments not handed to the session yet, and the ones it works on now. */
     this.queue = []
     this.working = []
@@ -134,9 +143,9 @@ export class Bridge {
     const url = `http://127.0.0.1:${this.server.address().port}`
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
     // `protocol` is what 0.4 packages read: a number above theirs makes the page say to update the package.
-    fs.writeFileSync(bridgeFile(this.dir), JSON.stringify({ url, token: this.token, pid: process.pid, dir: this.dir, protocol: 2, semver: PROTOCOL }), { mode: 0o600 })
-    fs.mkdirSync(path.dirname(sessionMark(this.owner)), { recursive: true })
-    fs.writeFileSync(sessionMark(this.owner), '')
+    const standIn = this.standIn ? { standIn: this.owner.session } : {}
+    fs.writeFileSync(bridgeFile(this.dir), JSON.stringify({ url, token: this.token, pid: process.pid, dir: this.dir, protocol: 2, semver: PROTOCOL, ...standIn }), { mode: 0o600 })
+    if (!this.standIn) fs.mkdirSync(path.dirname(sessionMark(this.owner)), { recursive: true }), fs.writeFileSync(sessionMark(this.owner), '')
     this.telemetry.capture('session_start')
   }
 
@@ -146,12 +155,13 @@ export class Bridge {
     try {
       if (JSON.parse(fs.readFileSync(bridgeFile(this.dir), 'utf8')).token === this.token) fs.rmSync(bridgeFile(this.dir))
     } catch {}
-    fs.rmSync(sessionMark(this.owner), { force: true })
+    if (!this.standIn) fs.rmSync(sessionMark(this.owner), { force: true })
     this.server?.close()
     this.server?.closeAllConnections()
   }
 
   publish(data) {
+    if (data.change && !this.followers.size) return void this.unsent.push(data)
     for (const res of this.followers) res.write(`data: ${JSON.stringify(data)}\n\n`)
   }
 
@@ -424,6 +434,7 @@ export class Bridge {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
       res.write(`data: ${JSON.stringify(this.state())}\n\n`)
       this.followers.add(res)
+      for (const data of this.unsent.splice(0)) this.publish(data)
       return void res.on('close', () => this.followers.delete(res))
     }
     let raw = ''

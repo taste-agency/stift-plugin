@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Bridge } from './bridge.mjs'
-import { appDirs, DIR, idleFile, real, usesStift } from './shared.mjs'
+import { appDirs, DIR, idleFile, INSTRUCTIONS, real, usesStift } from './shared.mjs'
 
 const project = process.env.CLAUDE_PROJECT_DIR ?? process.cwd()
 const owner = { session: process.env.CLAUDE_CODE_SESSION_ID, pid: process.ppid }
@@ -66,10 +66,7 @@ if (!listen()) {
 const INFO = {
   capabilities: { tools: {} },
   serverInfo: { name: 'stift', version: '0.0.0' },
-  ...(bridge && {
-    instructions:
-      'stift turns comments from the browser overlay into code changes. It wakes this session with each comment (a `stift:` message): check your skills first and follow one that matches it, make the change in this session with your own edits, then end your turn with the ▶ lines it asks for as your only text.',
-  }),
+  ...(bridge && { instructions: INSTRUCTIONS }),
 }
 const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
 

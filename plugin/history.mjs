@@ -1,7 +1,8 @@
 // Undo and redo, as an editor has them: a stack of changes in the dev server's memory, each one the edits it made to
 // files, as each file was before and after that edit. Undo takes an edit back out of the file as it is now, redo puts
-// it in again, and hot reload shows it. No git, no model. The stack is kept in a file under ~/.stift, so it outlives a
-// dev server restart.
+// it in again, and hot reload shows it. No model, and git only read, never run. The stack is kept in a file under
+// ~/.stift, so it outlives a dev server restart, a reload and the session; a change leaves it once the person commits it
+// (`committed`): from there git has it.
 //
 // A step changes only the lines of its own edits: what anything else wrote to the file since (a hand edit, a script,
 // a formatter, another agent) stays. One rule keeps it safe: when something else changed the same lines, the step is
@@ -9,6 +10,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 
 const MAX_FILE = 2 * 1024 * 1024
 /** Above this many line pairs, the lines between the common start and end count as one change (no LCS). */
@@ -202,6 +204,83 @@ export function takeOut(now, edits) {
   return text
 }
 
+// ---------- What the person committed: git's own files, read, never git run
+
+/** The repository `file` is in: its work tree, its git folder and the folder with its objects and refs; or null. */
+function repo(file) {
+  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+    const dotgit = path.join(dir, '.git')
+    try {
+      // A linked worktree or a submodule has a file there that names its git folder.
+      const git = fs.statSync(dotgit).isDirectory() ? dotgit : path.resolve(dir, /^gitdir: (.+)$/m.exec(fs.readFileSync(dotgit, 'utf8'))[1].trim())
+      let common = git
+      try {
+        common = path.resolve(git, fs.readFileSync(path.join(git, 'commondir'), 'utf8').trim())
+      } catch {}
+      return { top: dir, git, common }
+    } catch {}
+    if (dir === path.dirname(dir)) return null
+  }
+}
+
+const textOf = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/** The commit HEAD is at in the repository of `file`; null when there is none, or none yet. */
+function head(file) {
+  const g = repo(file)
+  if (!g) return null
+  let ref = textOf(path.join(g.git, 'HEAD'))?.trim() ?? ''
+  for (let i = 0; i < 5 && ref.startsWith('ref: '); i++) {
+    const name = ref.slice(5).trim()
+    const packed = textOf(path.join(g.common, 'packed-refs'))?.split('\n').find((l) => l.endsWith(` ${name}`))?.split(' ')[0]
+    ref = (textOf(path.join(g.git, name)) ?? textOf(path.join(g.common, name)) ?? packed ?? '').trim()
+  }
+  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref) ? ref : null
+}
+
+/** A loose object of the repository: its type and body; undefined when it isn't loose (packed) or can't be read. */
+function object(g, id) {
+  try {
+    const raw = zlib.inflateSync(fs.readFileSync(path.join(g.common, 'objects', id.slice(0, 2), id.slice(2))))
+    const space = raw.indexOf(0x20), nul = raw.indexOf(0)
+    return { type: raw.subarray(0, space).toString(), body: raw.subarray(nul + 1) }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The text `file` has in the commit `id`: null when the commit has no such file, undefined when that can't be read
+ * from loose objects (right after a commit, what it changed is loose; what a clone or `git gc` packed isn't read).
+ */
+function blob(file, id) {
+  const g = repo(file)
+  const commit = g && object(g, id)
+  if (commit?.type !== 'commit') return undefined
+  let at = /^tree ([0-9a-f]+)$/m.exec(commit.body.toString())?.[1]
+  const size = id.length / 2
+  for (const name of path.relative(g.top, file).split(path.sep)) {
+    const tree = at && object(g, at)
+    if (tree?.type !== 'tree') return undefined
+    at = null
+    // Each entry: "<mode> <name>\0" and the object's id, raw.
+    for (let i = 0; i < tree.body.length; ) {
+      const nul = tree.body.indexOf(0, i)
+      if (tree.body.subarray(tree.body.indexOf(0x20, i) + 1, nul).toString() === name) at = tree.body.subarray(nul + 1, nul + 1 + size).toString('hex')
+      i = nul + 1 + size
+    }
+    if (!at) return null
+  }
+  const b = object(g, at)
+  return b?.type === 'blob' ? b.body.toString('utf8') : undefined
+}
+
 /** Whether the text `now` and `then` are the same but for whitespace. */
 const alike = (now, then) => now === then || (now !== null && then !== null && bare(now) === bare(then))
 
@@ -237,14 +316,48 @@ export class History {
       (f) => f && inside(base, f.path) && f.before !== f.after && [f.before, f.after].every((t) => t === null || typeof t === 'string'),
     )
     if (!kept.length) return false
-    this.done.push(kept.map(({ path: p, before, after }) => ({ path: path.resolve(p), before, after })))
+    this.committed()
+    // Each edit notes the commit its file's repository was at, so a commit made later can be told from one before it.
+    this.done.push(kept.map(({ path: p, before, after }) => ({ path: path.resolve(p), before, after, head: head(path.resolve(p)) })))
     if (this.done.length > this.limit) this.done.shift()
     this.undone = []
     this.save()
     return true
   }
 
+  /**
+   * Takes out the changes the person committed since: a commit newer than the one an edit was made at whose files have
+   * the change, every file of it. Read from git's own files, cheaply (nothing to do while no HEAD moved); where git
+   * can't be read that way (a packed object, no repository), the change stays. What was undone stays redoable: it
+   * isn't in the files, so a commit can't hold it. Whether something is left to undo.
+   */
+  committed() {
+    const heads = new Map()
+    const at = (file) => (heads.has(file) ? heads.get(file) : heads.set(file, head(file)).get(file))
+    const key = [...new Set(this.done.flat().map((f) => at(f.path)))].join(' ')
+    if (key === this.seen) return this.done.length > 0
+    this.seen = key
+    // Newest first, each file as the commit has it with the committed changes found so far taken out again, as undo
+    // would: a change a later committed one wrote over is in the commit too.
+    const then = new Map()
+    const text = (file) => (then.has(file) ? then.get(file) : then.set(file, at(file) ? blob(file, at(file)) : undefined).get(file))
+    const kept = []
+    for (const change of [...this.done].reverse()) {
+      const files = new Map()
+      for (const f of change) files.set(f.path, [...(files.get(f.path) ?? []), f])
+      const committed = [...files].every(([file, edits]) => {
+        const t = text(file)
+        return t !== undefined && !edits.some((e) => e.head === at(file)) && has(t, edits[0].before, edits.at(-1).after)
+      })
+      if (!committed) kept.unshift(change)
+      else for (const [file, edits] of files) then.set(file, takeOut(then.get(file), edits) ?? undefined)
+    }
+    if (kept.length !== this.done.length) (this.done = kept), this.save()
+    return this.done.length > 0
+  }
+
   undo() {
+    this.committed()
     const r = step(this.done, this.undone, 'before', 'after')
     if (r.ok || r.reason === 'already') this.save()
     return r

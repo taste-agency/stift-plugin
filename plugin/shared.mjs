@@ -85,6 +85,13 @@ function findUp(from, fileOf) {
   }
 }
 
+/**
+ * What a listening session needs to know: the plugin's MCP server gives it as its instructions (server.mjs), and
+ * `stift start` prints it for the session that runs it (standin.mjs).
+ */
+export const INSTRUCTIONS =
+  'stift turns comments from the browser overlay into code changes. It wakes this session with each comment (a `stift:` message): check your skills first and follow one that matches it, make the change in this session with your own edits, then end your turn with the ▶ lines it asks for as your only text.'
+
 /** The npm package's name: a project whose package.json lists it uses stift. */
 export const PACKAGE = '@taste-agency/stift'
 

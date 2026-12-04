@@ -49,7 +49,13 @@ If installing or updating fails or keeps hitting permission or sandbox errors, s
    - Setup ends by downloading the prompt's word recognition model (about 65 MB, once, into `~/.stift/l2`). A `Couldn't download` line means only literal words are recognized until setup runs again; everything else works.
 2. Find the dev server for the app: one already running (`lsof -nP -iTCP -sTCP:LISTEN`; Next.js usually listens on 3000, Vite on 5173), which picks up the config change by itself. If none runs, start the project's dev script (`pnpm dev`, `npm run dev`, …) in the background and read its URL from the output. From the next session on, the plugin starts the app's `dev` script by itself when a session opens and no dev server runs.
 
-## 3. Tell the person
+## 3. Start listening here
+
+The plugin listens in sessions that open after it is installed, and this conversation opened before. Make it listen now: in the app's folder, run `stift start` with your Bash tool, with the same exec as setup (`pnpm exec stift start`, `npx stift start`, `yarn stift start` or `bunx stift start`), in the foreground; it takes a few seconds. It runs stift's bridge and hooks for this conversation until Claude Code exits, with no restart or reload, and later sessions use the plugin. Follow what it prints, and don't run it again.
+
+Only if it exits with an error, say in one line what failed, and end your message in step 4 with this line: “Type `/reload-plugins` to start using stift here.” When it succeeds, say nothing about restarting or reloading.
+
+## 4. Tell the person
 
 Write exactly this, with the app's URL in place of `<URL>` and your setup command with `remove` for `setup` (`npx stift remove`, `pnpm exec stift remove`, `yarn stift remove` or `bunx stift remove`) in place of `<remove>`, and nothing else: no list of what changed or explanation of the integration. Answer those when the person asks.
 
@@ -57,12 +63,8 @@ Write exactly this, with the app's URL in place of `<URL>` and your setup comman
 
 - Press **C** to comment, **V** to view.
 - Point at anything on the page and say what should change. Double-click text to edit it directly.
-- Keep a Claude Code session open in this project: it makes your changes.
+- This conversation makes your changes, and so will any Claude Code session you open in this project later (the newest one open gets them).
 
 Cmd+Z undoes the last change. `<remove>` in the app's folder takes stift out again.
 
 Then offer, in one line, to make comments faster with Sonnet at low effort (`"model": "sonnet"` and `"effortLevel": "low"` in `.claude/settings.local.json`; comments are small, located edits). Set it only after a yes.
-
-## 4. Start listening
-
-stift listens in Claude Code sessions that start after setup; this conversation started before it, so it doesn't listen yet. End your message with one line telling the person to restart it (`claude --continue` in this project keeps the conversation), or, in the desktop app, to open a new session in this project. With several sessions open in the project, the newest gets the comments.
