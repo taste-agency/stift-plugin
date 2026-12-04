@@ -48,7 +48,7 @@ const HOLD_MS = 240_000
 let raw = ''
 for await (const chunk of process.stdin) raw += chunk
 const input = JSON.parse(raw || '{}')
-const who = { session: input.session_id, pid: Number(process.env.CLAUDE_PID ?? process.ppid), prompt: input.prompt_id }
+const who = { session: input.session_id, pid: Number(process.env.CLAUDE_PID ?? process.ppid), turn: input.prompt_id }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 if (start && !usesStift(process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd())) process.exit(0)
 

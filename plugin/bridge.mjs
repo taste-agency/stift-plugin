@@ -286,7 +286,7 @@ export class Bridge {
    */
   wait(who, holdMs, start = false, last = '') {
     if (!this.mine(who)) return { answer: Promise.resolve({ kind: 'quiet' }), cancel() {} }
-    if (who.first) this.idle(who.prompt)
+    if (who.first) this.idle(who.turn)
     // The session's turn ended. One that an API error ended failed. One that never showed it was the wake's, and
     // didn't end with a comment's ▶ line, was the user's own: the comments go again.
     const failure = who.first && typeof who.failure === 'string' ? who.failure : ''
@@ -317,8 +317,9 @@ export class Bridge {
    */
   event(who, e) {
     if (!this.mine(who) || !this.working.length) return
-    // A turn starts (UserPromptSubmit): the wake's when its prompt is the brief, else the user's own.
-    if (typeof e?.prompt === 'string') {
+    // A turn starts (UserPromptSubmit): the wake's when its prompt is the brief, else the user's own. A tool's event is
+    // never one, whatever else it carries: the hooks of 0.5.5 and 0.5.6 sent the turn's id as `prompt` with every call.
+    if (typeof e?.prompt === 'string' && !e.tool) {
       if (this.unconfirmed && e.prompt.includes(`stift #${this.working[0].n}: `)) this.confirm(), this.say(this.working.length > 1 ? `Claude is reading ${this.working.length} comments` : 'Claude is reading your comment', true)
       else if (this.unconfirmed) this.userTurn = true
       return
@@ -388,8 +389,8 @@ export class Bridge {
   /** A step of the session's work, from the activity hooks: a frame for the tab, merged into what it shows. */
   report(who, { doing, id, after, start } = {}) {
     if (!this.mine(who) || typeof doing !== 'object' || !doing) return
-    if (start) this.ended.delete(who.prompt) // a turn Claude Code started itself may carry the last prompt's id
-    else if (who.prompt && this.ended.has(who.prompt)) return
+    if (start) this.ended.delete(who.turn) // a turn Claude Code started itself may carry the last prompt's id
+    else if (who.turn && this.ended.has(who.turn)) return
     if (id && this.finished.has(id)) return // the tool's start, reported after its end
     if (id && after) remember(this.finished, id, 200)
     // Waiting on the user stays until the tool's end (or the turn's): a tool's start, reported late, doesn't cover it.
@@ -407,8 +408,8 @@ export class Bridge {
   }
 
   /** The turn ended: the tab's activity goes, and what the turn's hooks still report is dropped. */
-  idle(prompt) {
-    if (prompt) remember(this.ended, prompt, 50)
+  idle(turn) {
+    if (turn) remember(this.ended, turn, 50)
     if (!this.doing) return
     this.doing = null
     this.publish(this.state())
