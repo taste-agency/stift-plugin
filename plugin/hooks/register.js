@@ -20,9 +20,10 @@
 
 const POLL_FAIL_MS = 3000
 /**
- * The oldest npm package this plugin works with (its dev server has /@stift/next). /stift asks for ^this, not for the
- * plugin's own version: a package manager that holds new releases back for a day (pnpm 11 and later) then picks the
- * newest it allows, and a release of today needs no exception. Raise it only when the mod needs something newer.
+ * The oldest npm package this plugin works with (its dev server has /@stift/next). /stift runs init from the package
+ * of the plugin's own version, and init adds ^this to the app, not that version: a package manager that holds new
+ * releases back for a day (pnpm 11 and later) then picks the newest it allows, and a release of today needs no
+ * exception. Raise it only when the mod needs something newer.
  */
 export const PACKAGE_MIN = '0.6.0'
 let state = null // the band's text, or null for none
@@ -307,8 +308,11 @@ async function setup($) {
     cwd ||= await $.session.cwd()
     const f = await node($, ['find', cwd])
     // Asked while the install runs: the person's own answer, never Claude's.
-    const asked = f && f.telemetry === null && !f.telemetryOff ? askTelemetry($) : Promise.resolve()
-    const spec = (await $.env.get('STIFT_PACKAGE')) || `@taste-agency/stift@^${PACKAGE_MIN}`
+    const asked = f && f.telemetry === null && !f.telemetryOff ? askTelemetry($, f) : Promise.resolve()
+    // init runs from the package of this plugin's own version, never a range: npx would take a range from the app's
+    // own node_modules, whose older init doesn't print the RESULT line this plugin reads. init then adds ^PACKAGE_MIN.
+    const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))
+    const spec = (await $.env.get('STIFT_PACKAGE')) || `@taste-agency/stift@${version}`
     band($, 'setting up…')
     const lines = []
     const run = $.process.spawn({ argv: ['npx', '-y', '--package', spec, 'stift', 'init', '--min', PACKAGE_MIN], cwd, env: { npm_config_yes: 'true', FORCE_COLOR: '0' } })
@@ -368,15 +372,12 @@ function result(lines) {
   }
 }
 
-/** The telemetry question, in Claude Code's own dialog; stores the answer. Anything but the two answers stores nothing. */
-async function askTelemetry($) {
-  const yes = 'Usage only'
-  const no = 'Nothing'
-  const answer = await $.ui
-    .ask('Share usage with the stift team (PostHog EU)? Sessions, comments, the HTML tags and file types they touch, your OS and Node version; never your code or your comments\' text. They may use it to improve stift and to train AI models. Details: https://getstift.vercel.app/telemetry.md', {
-      options: [yes, no],
-      header: 'stift',
-    })
-    .catch(() => null)
-  if (answer === yes || answer === no) await node($, ['telemetry', answer === yes ? 'usage' : 'no'])
+/**
+ * The telemetry question in Claude Code's own dialog, as `stift telemetry` asks it (QUESTION and ANSWERS in
+ * telemetry.mjs, through mod.mjs find), and stored as it stores it. Anything but one of the answers stores nothing.
+ */
+async function askTelemetry($, f) {
+  const picked = await $.ui.ask(f.question, { options: Object.values(f.answers), header: 'stift' }).catch(() => null)
+  const level = Object.keys(f.answers).find((k) => f.answers[k] === picked)
+  if (level) await node($, ['telemetry', level])
 }

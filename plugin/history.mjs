@@ -309,16 +309,17 @@ export class History {
   /**
    * Records a change: its edits in the order they were made, [{ path, before, after }], absolute paths, text or null.
    * A file may have more than one. Only edits of files under `base` that really changed something count. A new
-   * change ends what could be redone, as in an editor.
+   * change ends what could be redone, as in an editor. `comments`: the IDs of the comments it made, for telemetry.
    */
-  push(files, base) {
+  push(files, base, comments) {
     const kept = (Array.isArray(files) ? files : []).filter(
       (f) => f && inside(base, f.path) && f.before !== f.after && [f.before, f.after].every((t) => t === null || typeof t === 'string'),
     )
     if (!kept.length) return false
     this.committed()
     // Each edit notes the commit its file's repository was at, so a commit made later can be told from one before it.
-    this.done.push(kept.map(({ path: p, before, after }) => ({ path: path.resolve(p), before, after, head: head(path.resolve(p)) })))
+    const ids = Array.isArray(comments) ? comments.filter((c) => typeof c === 'string').slice(0, 30) : []
+    this.done.push(kept.map(({ path: p, before, after }) => ({ path: path.resolve(p), before, after, head: head(path.resolve(p)), ...(ids.length ? { comments: ids } : {}) })))
     if (this.done.length > this.limit) this.done.shift()
     this.undone = []
     this.save()
@@ -398,5 +399,6 @@ function step(from, to, write, expect) {
   }
   to.push(from.pop())
   const names = [...new Set(change.map((f) => path.basename(f.path)))]
-  return files.length ? { ok: true, files: names } : { ok: false, reason: 'already', file: names[0] }
+  const ids = change[0].comments ? { comments: change[0].comments } : {}
+  return files.length ? { ok: true, files: names, ...ids } : { ok: false, reason: 'already', file: names[0], ...ids }
 }

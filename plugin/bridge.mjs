@@ -24,7 +24,7 @@ import path from 'node:path'
 import { describe } from './activity.mjs'
 import { has, merge, read } from './history.mjs'
 import { against, bridgeFile, DIR, modState, PROTOCOL, real, realFile, sessionMark } from './shared.mjs'
-import { Telemetry } from './telemetry.mjs'
+import { commentId, Telemetry, tok } from './telemetry.mjs'
 
 const EDITS = /^(Edit|MultiEdit|Write|NotebookEdit)$/
 /** Why a turn ended on an API error (StopFailure's `error`), in the page's words. */
@@ -40,6 +40,23 @@ const STOPPED = {
 }
 const clip = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : [])
+const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : undefined)
+/**
+ * What the page says a comment touches on its first element (typing.js `snapshot`), for telemetry with comment text:
+ * per property the words touch or a chip pins, what was recognized and offered, the value pinned, the element's own
+ * value, and the tokens involved. `component` is the stamped source file's name, without its folder or extension.
+ */
+const snapshot = (s, e) =>
+  s && typeof s === 'object'
+    ? {
+        tag: e.tag, component: path.basename(e.src.split(':')[0], path.extname(e.src.split(':')[0])) || undefined,
+        changes: list(s.changes, 12).filter((c) => c && typeof c.prop === 'string').map((c) => ({
+          prop: clip(c.prop, 40), words: str(c.words, 120), by: str(c.by, 4), dir: str(c.dir, 8), amount: typeof c.amount === 'number' ? c.amount : undefined,
+          offered: str(c.offered, 200), pinned: str(c.pinned, 300), before: str(c.before, 200),
+          tokens: { used: list(c.tokens?.used, 4).map((u) => clip(u, 80)).filter(Boolean), before: list(c.tokens?.before, 4).map(tok).filter(Boolean), value: list(c.tokens?.value, 4).map(tok).filter(Boolean) },
+        })),
+      }
+    : undefined
 /** The most elements one comment is about; the page selects no more (overlay.js). */
 export const MAX_ELEMENTS = 30
 /**
@@ -193,6 +210,8 @@ export class Bridge {
     }
     this.queue.push({
       n: ++this.n,
+      // The page's ID for the comment (overlay.js), else one of ours: it joins the comment's telemetry events.
+      id: commentId(p.id) ?? `c_${crypto.randomUUID()}`,
       text,
       // Values in brackets were set with a control on the page (typing.js): the session uses them exactly.
       pinned: p.pinned === true,
@@ -204,13 +223,14 @@ export class Bridge {
         src: src(t?.src),
         inside: list(t?.inside, 6).map(src).filter(Boolean),
         styles: list(t?.styles, 8).map((s) => ({ file: rel(s?.file), rule: clip(s?.rule, 300) })).filter((s) => s.file && s.rule),
+        computed: clip(t?.computed, 600).replace(/\s+/g, ' '),
       })),
     })
     const c = this.queue.at(-1)
     const [e] = c.elements
     this.telemetry.capture('comment_created', {
       props: { tag: e.tag, file_type: path.extname(e.src.split(':')[0]), inside: e.inside.length, styles: e.styles.length, elements: c.elements.length, queued: this.queue.length, pinned: c.pinned, l2: clip(p.l2, 10) || undefined },
-      content: { comment: c.text },
+      content: { comment: c.text, comment_id: c.id, again_of: commentId(p.againOf), element: snapshot(p.snapshot, e) },
     })
     if (!this.working.length) this.say('Sent to Claude', true)
     this.hold?.({ kind: 'wake', text: this.take(this.holdStart) })
@@ -231,8 +251,8 @@ export class Bridge {
     this.say(many ? `Claude is reading ${cs.length} comments` : 'Claude is reading your comment', true)
     const at = (file) => path.join(this.dir, file)
     /**
-     * One element's lines, each indented by `pad`: [what it is, html, source, inside, styles]. `first` starts the
-     * first line instead, such as "  2. " for one of several.
+     * One element's lines, each indented by `pad`: [what it is, html, source, inside, styles, computed]. `first`
+     * starts the first line instead, such as "  2. " for one of several.
      */
     const element = (e, pad, first = pad) => [
       e.tag && `${first}element: <${e.tag}>${e.elText ? ` with the text ${JSON.stringify(e.elText)}` : ''}`,
@@ -240,6 +260,7 @@ export class Bridge {
       e.src && `${pad}source: ${at(e.src)}`,
       e.inside.length && `${pad}inside: ${e.inside.map(at).join(', ')}`,
       e.styles.length && `${pad}styles:\n${e.styles.map((s) => `${pad}  ${at(s.file)}  ${s.rule}`).join('\n')}`,
+      e.computed && `${pad}computed: ${e.computed}`,
     ]
     // Several elements: one request for all of them, so the session changes each, not only the first.
     const elements = (c) => {
@@ -382,10 +403,12 @@ export class Bridge {
       if (now === undefined || edits.every((e) => has(now, e.before, e.after))) change.push(...edits.map((e) => ({ path: file, ...e })))
       else if (edits.length) gone.push(path.basename(file))
     }
-    if (change.length) this.publish({ change })
+    const ids = this.working.map((c) => c.id)
+    if (change.length) this.publish({ change, comments: ids }) // the comments go with it into the undo history (dev.mjs)
     const files = [...new Set(change.map((f) => f.path))]
     this.telemetry.capture('comment_outcome', {
       props: { comments: this.working.length, files_changed: files.length, file_types: [...new Set(files.map((f) => path.extname(f)))], overwritten: gone.length, ran_command: this.ranCommand, again: this.working.some((c) => c.again) },
+      content: { comment_ids: ids },
     })
     if (failure) this.say(`Claude stopped: ${STOPPED[failure] ?? 'an API error'}`, false, false)
     else if (gone.length) this.say(`${this.working.length > 1 ? 'Changes' : 'Change'} overwritten in ${gone.join(', ')}`, false, false)

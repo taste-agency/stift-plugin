@@ -7,7 +7,8 @@
 //                                  server when none runs (STIFT_DEV=0 turns that off), as the SessionStart hook does.
 //                                  An older package's marker has no `api`: then the old hooks listen, and the mod not.
 //                                  `installed`: the package's version in the app's node_modules (newer than the one the
-//                                  dev server runs, until it restarts). `telemetry`: the stored answer. `autoUpdate`:
+//                                  dev server runs, until it restarts). `telemetry`: the stored answer; `question` and
+//                                  `answers`: what `stift telemetry` asks, for /stift's dialog to ask the same. `autoUpdate`:
 //                                  the stift marketplace's entry in Claude Code's user settings (null without the key).
 //   mod.mjs open <url>             opens the page in the browser (not with BROWSER=none)
 //   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs, listen.mjs read them)
@@ -19,7 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ensure, findApp, running } from './devserver.mjs'
 import { appDirs, DIR } from './shared.mjs'
-import { answer, ANSWERS, save } from './telemetry.mjs'
+import { answer, ANSWERS, QUESTION, save } from './telemetry.mjs'
 
 const [cmd, arg, flag] = process.argv.slice(2)
 const out = (v) => process.stdout.write(`${JSON.stringify(v)}\n`)
@@ -45,7 +46,7 @@ function gitTop(dir) {
   }
 }
 
-const telemetry = () => ({ telemetry: answer() ?? null, telemetryOff: process.env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? ''), autoUpdate: autoUpdate() })
+const telemetry = () => ({ telemetry: answer() ?? null, question: QUESTION, answers: ANSWERS, telemetryOff: process.env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? ''), autoUpdate: autoUpdate() })
 
 /** The stift marketplace's `autoUpdate` in Claude Code's user settings: true or false, null without it, undefined without the entry. */
 function autoUpdate() {

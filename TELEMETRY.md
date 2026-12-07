@@ -4,22 +4,22 @@ stift is an alpha. To learn how it's used and to make it better, it can send dat
 
 ## Your answer
 
-`/stift` asks once, in Claude Code's own dialog, while it sets stift up: **Usage only** or **Nothing**. If you close the dialog without one of the two, nothing is stored, nothing is sent, and `/stift` says so. `stift telemetry` in your own terminal asks the full question:
+`/stift` asks once, in Claude Code's own dialog, while it sets stift up, and `stift telemetry` in your own terminal asks the same, in the same words, with the same three answers:
 
-> Help improve stift? It can send the stift team, on PostHog EU: usage (sessions, comments, text edits and undos, the HTML tags and file types they touch, your OS and Node version) and, if you choose, the text of your comments, which can include code from your project. The team may use it to improve stift and to train AI models. Nothing is sent until you answer.
+> Help improve stift? It can send the stift team, on PostHog EU: usage (sessions, comments, text edits and undos, the HTML tags and file types they touch, your OS and Node version) and, if you choose, the text of your comments, which can include code from your project, with the element's tag and component, the style values and design tokens the comment changes before and after Claude's turn, and whether you undid it or commented on the element again. The team may use it to improve stift and to train AI models. Nothing is sent until you answer.
 
 - **No:** nothing is sent.
 - **Usage only:** usage and structure, below; never the text of your comments.
-- **Usage and comment text:** that, and the text of each comment.
+- **Usage and comment text:** that, the text of each comment, and what it changes on the element it points at.
 
-Run `stift telemetry` to see your answer and change it. It's kept on this machine in `~/.stift/telemetry.json`. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one sets stift up, nothing is sent until you answer yourself.
+If you close `/stift`'s dialog without one of the three, nothing is stored, nothing is sent, and `/stift` says so. Run `stift telemetry` to see your answer and change it. It's kept on this machine in `~/.stift/telemetry.json`. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one sets stift up, nothing is sent until you answer yourself.
 
 ## What
 
 - **Usage:** sessions (start, end, how long), comments, held comments, text edited in place, undo and redo, and wakes that had to be repeated. With each: your operating system, Node and Claude Code versions.
 - **Structure:** the HTML tag a comment points at (and how many elements it is about), file types, how many files a change touched, whether a turn ran a shell command, whether a comment carried a value set with a control, and whether the page's word recognition model ran.
-- **Content** (only with *Usage and comment text*): the text of each comment. **It can include snippets of your source code.**
-- **Identity:** a random ID made on this machine when you say yes, kept in the same file and deleted when you say No. No name, email or account.
+- **Content** (only with *Usage and comment text*): the text of each comment. **It can include snippets of your source code.** With it, for the element the comment points at (the first, when it is about several): its HTML tag, the name of the component file that renders it (such as `Hero`, without its folder), and only for the style properties the comment's words name or a control in it sets: what stift recognized in the words, the value it offered, the value you set, the element's value before, and the design tokens (CSS custom properties such as `--space-4`) those values use or are nearest to, with their values. After Claude's turn, for the same element: the style properties whose value the turn changed, each with its value before and after and the tokens involved (none when it changed none). Each comment gets a random ID, sent with these, with how its turn went, and with an undo or redo of its change; a comment on an element you commented on before carries the earlier comment's ID. Nothing else about the page or its styles. It is used to learn how words in comments map to style changes in real apps.
+- **Identity:** a random ID made on this machine when you say yes, kept in the same file and deleted when you say No. Every event carries it, so the events of one machine can be told apart from another's. No name, email or account.
 - **Test runs:** runs an agent drives are marked with which agent it was, and runs from a stift development checkout are marked too, so the stift team can leave them out. Runs an agent drives never send comment text, whatever you answered.
 
 Before sending, stift removes text that looks like secrets or credentials, email addresses, URLs and home folder paths from content, and shortens long text. Don't put secrets into comments anyway.

@@ -21,7 +21,9 @@ const CHECKOUT = fs.existsSync(fileURLToPath(new URL('./release/release.mjs', im
 
 export const QUESTION = `Help improve stift? It can send the stift team, on PostHog EU:
   - usage: sessions, comments, text edits and undos, the HTML tags and file types they touch, your OS and Node version;
-  - and if you choose, the text of your comments, which can include code from your project.
+  - and if you choose, the text of your comments, which can include code from your project, with the element's tag
+    and component, the style values and design tokens the comment changes before and after Claude's turn, and
+    whether you undid it or commented on the element again.
 The team may use it to improve stift and to train AI models. Nothing is sent until you answer.
 Details: https://getstift.vercel.app/telemetry.md`
 export const ANSWERS = { no: 'No', usage: 'Usage only', content: 'Usage and comment text' }
@@ -97,6 +99,24 @@ export function scrub(text, max = 4000) {
   return t.length > max ? `${t.slice(0, max)}… [cut ${t.length - max} chars]` : t
 }
 
+// ---------- What the page reports about a comment, checked before it goes with comment text (TELEMETRY.md)
+
+const clip = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : undefined)
+/** The page's ID for a comment (overlay.js), or undefined. */
+export const commentId = (v) => (typeof v === 'string' && /^c_[\w-]{8,64}$/.test(v) ? v : undefined)
+/** A design token as the page names it (typing.js snapTokens): { name, value, exact }. */
+export const tok = (t) => (t && typeof t === 'object' && typeof t.name === 'string' && t.name ? { name: t.name.slice(0, 80), value: clip(t.value, 80), exact: t.exact === true } : undefined)
+const tokens = (v) => (Array.isArray(v) ? v.slice(0, 4).map(tok).filter(Boolean) : [])
+/**
+ * The element's properties whose value Claude's turn changed (typing.js `changed`): property, value before and after,
+ * the tokens its rules use for it now, and the tokens each value is or is nearest to. Nothing else.
+ */
+export const changed = (v) =>
+  (Array.isArray(v) ? v.slice(0, 14) : []).filter((c) => c && typeof c.prop === 'string' && c.prop).map((c) => ({
+    prop: c.prop.slice(0, 40), before: clip(c.before, 200), after: clip(c.after, 200),
+    tokens: { used: (Array.isArray(c.tokens?.used) ? c.tokens.used.slice(0, 4) : []).map((u) => clip(u, 80)).filter(Boolean), before: tokens(c.tokens?.before), after: tokens(c.tokens?.after) },
+  }))
+
 export class Telemetry {
   /** `base`: properties every event of this process carries, such as which side sends it. */
   constructor(base = {}, env = process.env) {
@@ -111,12 +131,16 @@ export class Telemetry {
     this.started = Date.now()
   }
 
-  /** Usage and structure in `props` after a yes; `content` only with 'content', scrubbed, and never in an agent's run. */
-  capture(event, { props, content } = {}) {
+  /**
+   * Usage and structure in `props` after a yes; `content` only with 'content', scrubbed, and never in an agent's run.
+   * `contentOnly`: the event itself is content, and isn't sent at all without it.
+   */
+  capture(event, { props, content, contentOnly = false } = {}) {
     try {
       const s = settings()
       if (off(this.env) || !['usage', 'content'].includes(s.level) || !s.id) return
       const share = s.level === 'content' && !this.agent
+      if (contentOnly && !share) return
       this.counts[event] = (this.counts[event] ?? 0) + 1
       const properties = { ...this.base, ...props, ...(share && content ? Object.fromEntries(Object.entries(content).map(([k, v]) => [k, typeof v === 'string' ? scrub(v) : v])) : {}), telemetry_level: share ? 'content' : 'usage', ...(this.test ? { $set: { $internal_or_test_user: true } } : {}) }
       const body = JSON.stringify({ api_key: this.key, event, distinct_id: s.id, properties, timestamp: new Date().toISOString() })
