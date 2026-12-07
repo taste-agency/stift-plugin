@@ -49,6 +49,15 @@ if (tag) {
   const sid = process.env.CLAUDE_CODE_SESSION_ID
   if (!(sid && fs.existsSync(path.join(marks, sid))) && !fs.existsSync(path.join(marks, `pid-${process.ppid}`))) process.exit(0)
 }
+// The plugin's mod listens in this session (hooks/register.js): these hooks leave it to the mod, all but the edit gate.
+const modded = () => {
+  try {
+    return fs.statSync(path.join(os.homedir(), '.stift', 'sessions', `mod-${process.env.CLAUDE_CODE_SESSION_ID}`)).size > 0
+  } catch {
+    return false
+  }
+}
+if (!tag && process.env.CLAUDE_CODE_SESSION_ID && modded()) process.exit(0)
 const { callBridge, findBridge, usesStift } = await import('./shared.mjs')
 
 /** Below the hooks' `timeout` in hooks.json (86400): Claude Code ends a hook there without waking anyone. */
@@ -71,6 +80,7 @@ if (mode === 'dev') {
 
 /** The bridge's answer; null when no session listens here. Throws when it doesn't answer. */
 async function call(route, body, timeoutMs) {
+  if (!tag && modded()) return null // the mod took over since this hook started
   const b = findBridge(input.cwd ?? process.cwd())
   if (tag && b?.standIn !== tag[0]) return null // the plugin took over: its own hooks serve the session
   const r = b && (await callBridge(b, route, { ...who, ...body }, timeoutMs))

@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+// What the plugin's mod (hooks/register.js) asks of Node: a mod runs inside Claude Code and can import only the
+// plugin's own files, none of Node's, so it runs this with $.process.run. One JSON line out.
+//
+//   mod.mjs find <dir> [--start]   the project at <dir>: whether it uses stift, and where its dev server's mod
+//                                  endpoint is ({ api, token } from the marker, devserver.mjs). --start starts the dev
+//                                  server when none runs (STIFT_DEV=0 turns that off), as the SessionStart hook does.
+//                                  An older package's marker has no `api`: then the old hooks listen, and the mod not.
+//   mod.mjs open <url>             opens the page in the browser (not with BROWSER=none)
+//   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs, listen.mjs read them)
+//   mod.mjs telemetry <level>      stores the person's answer from Claude Code's dialog: no, usage or content
+
+import { execFile, execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { ensure, findApp, running } from './devserver.mjs'
+import { appDirs, DIR } from './shared.mjs'
+import { answer, ANSWERS, save } from './telemetry.mjs'
+
+const [cmd, arg, flag] = process.argv.slice(2)
+const out = (v) => process.stdout.write(`${JSON.stringify(v)}\n`)
+
+/** Whether a package.json in the project's apps looks like React on Vite or Next.js: one /stift could set up. */
+function candidate(dir) {
+  return appDirs(dir).some((d) => {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8'))
+      const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+      return !!deps.react && !!(deps.vite || deps.next)
+    } catch {
+      return false
+    }
+  })
+}
+
+function gitTop(dir) {
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return null
+  }
+}
+
+const telemetry = () => ({ telemetry: answer() ?? null, telemetryOff: process.env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? '') })
+
+if (cmd === 'find') {
+  const dir = path.resolve(arg ?? '.')
+  const project = gitTop(dir) ?? dir
+  const app = findApp(dir)
+  if (!app) out({ stift: false, candidate: candidate(dir), project, ...telemetry() })
+  else {
+    const r = flag === '--start' ? await ensure(dir, { wait: 20_000 }) : { marker: await running(app.dir) }
+    const m = r?.marker
+    out({
+      stift: true,
+      project,
+      app: app.dir,
+      url: m?.url ?? null,
+      api: m?.api ?? null,
+      token: m?.token ?? null,
+      failed: r?.exited !== undefined ? `${r.pm} run dev exited with ${r.exited}` : null,
+      cli: r?.cli ?? null,
+      ...telemetry(),
+    })
+  }
+} else if (cmd === 'open') {
+  const url = String(arg ?? '')
+  if (!/^https?:\/\//.test(url)) process.exit(1)
+  if (process.env.BROWSER === 'none') out({ opened: false }), process.exit(0) // as Vite reads it
+  const [c, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
+  execFile(c, args, { timeout: 10_000, windowsHide: true }, (e) => out({ opened: !e }))
+} else if (cmd === 'forget') {
+  if (!/^[\w-]{1,100}$/.test(arg ?? '')) process.exit(1)
+  for (const f of [path.join(DIR, `turn-${arg}`), path.join(DIR, 'sessions', `mod-${arg}`)]) fs.rmSync(f, { force: true })
+  out({ forgot: arg })
+} else if (cmd === 'telemetry') {
+  if (!(arg in ANSWERS)) process.exit(1)
+  save(arg)
+  out({ telemetry: arg })
+} else process.exit(1)

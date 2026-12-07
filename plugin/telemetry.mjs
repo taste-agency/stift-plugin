@@ -51,7 +51,7 @@ const settings = () => {
 export const answer = () => (settings().level in ANSWERS ? settings().level : undefined)
 
 /** Stores the answer; an ID is made only with a yes, and a No drops it. */
-function save(level) {
+export function save(level) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
   const id = level === 'no' ? undefined : settings().id ?? `i_${crypto.randomUUID()}`
   fs.writeFileSync(SETTINGS, JSON.stringify({ level, id, answered: new Date().toISOString() }), { mode: 0o600 })

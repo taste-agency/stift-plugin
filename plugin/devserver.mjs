@@ -3,6 +3,8 @@
 //
 //   marker   each dev server with stift (vite.mjs, next.mjs) writes ~/.stift/<hash>.dev, { pid, url, root }, once it
 //            listens, however it was started, and takes it out when it closes. A live one means "it runs, there".
+//            Since 0.6 it also has `api` and `token`: where the plugin's mod polls for comments (dev.mjs, modRoutes),
+//            and the secret it sends. The file is the user's alone (0600), as the old bridge file is.
 //   hook     the plugin's SessionStart hook on startup and resume (`listen.mjs dev`): with no live marker for the app,
 //            it runs the app's `dev` script with the package manager its lockfile names, detached, its output in
 //            ~/.stift/<hash>.log, and tells the person (systemMessage) and Claude (additionalContext) where it runs. The
@@ -36,15 +38,15 @@ const alive = (pid) => {
 }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 
-/** Called by the dev server once it listens at `url`: writes its marker. Returns what takes it out again. */
-export function serving(root, url) {
+/** Called by the dev server once it listens at `url`: writes its marker, with `extra` ({ api, token }). Returns what takes it out again. */
+export function serving(root, url, extra = {}) {
   const file = markerFile(root)
   const gone = () => {
     if (read(file)?.pid === process.pid) fs.rmSync(file, { force: true })
   }
   try {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, url, root: real(root) }), { mode: 0o600 })
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, url, root: real(root), ...extra }), { mode: 0o600 })
     process.once('exit', gone)
   } catch {}
   return gone
@@ -140,20 +142,21 @@ function claim(file) {
 /** Claude Code's own variables, which a server that outlives the session shouldn't carry. */
 const CLAUDE_ENV = /^(CLAUDECODE|CLAUDE_CODE_\w+|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_\w+|CLAUDE_ENV_FILE)$/
 
-/** The SessionStart hook: Claude Code's hook output, or null to say nothing. */
-export async function sessionStart(project, { wait = 10_000 } = {}) {
-  if (process.env.STIFT_DEV === '0') return null
+/**
+ * Makes sure the app in `project` has its dev server: the one running, or one started now (detached, outliving the
+ * session) and waited for up to `wait` ms; with `start` false (STIFT_DEV=0) only the one running. Null when the project doesn't use stift or there is nothing to start;
+ * else { app, pm, where, cli } with `marker` (it runs: `started` when this call started it), `exited` and the log's
+ * `tail` (it couldn't start), or neither (still starting).
+ */
+export async function ensure(project, { wait = 10_000, start = process.env.STIFT_DEV !== '0' } = {}) {
   const found = findApp(project)
   if (!found) return null // not a stift project
   const { dir: app, pkg } = found
-  const say = (message, context) => ({ systemMessage: message, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } })
-  const up = await running(app)
-  if (up) return say(`stift: ${up.url} is running.`, `The app's dev server runs at ${up.url} (pid ${up.pid}). Don't start another one.`)
-  if (!pkg?.scripts?.dev || !marks(app)) return null // nothing to start, or a package that doesn't say where it runs
-
   const pm = packageManager(app, pkg)
-  const cli = runStift(pm)
-  const where = path.relative(project, app) || '.'
+  const base = { app, pm, cli: runStift(pm), where: path.relative(project, app) || '.' }
+  const up = await running(app)
+  if (up) return { ...base, marker: up }
+  if (!start || !pkg?.scripts?.dev || !marks(app)) return null // told not to, nothing to start, or a package that doesn't say where it runs
   const log = logFile(app)
   const started = startFile(app)
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
@@ -182,28 +185,43 @@ export async function sessionStart(project, { wait = 10_000 } = {}) {
   // Wait for it to say where it listens: Vite takes about a second, Next.js a few.
   for (const until = Date.now() + wait; Date.now() < until; await sleep(200)) {
     const m = await running(app)
-    if (m)
-      return say(
-        `stift started the dev server: ${m.url}  (log: ${cli} dev log · stop: ${cli} dev stop · STIFT_DEV=0 turns this off)`,
-        `stift started the app's dev server in the background (\`${pm} run dev\` in ${where}): ${m.url}, pid ${m.pid}. It keeps running after this session ends. Don't start another one. Its output, with any build errors: \`${cli} dev log\`; \`${cli} dev stop\` stops it.`,
-      )
+    if (m) return { ...base, marker: m, started: true }
     if (exited !== null) {
       fs.rmSync(started, { force: true })
       let tail = ''
       try {
         tail = fs.readFileSync(log, 'utf8').trim().split('\n').slice(-6).join('\n')
       } catch {}
-      return say(
-        `stift couldn't start the dev server: ${pm} run dev ${exited === 'not found' ? `failed (${pm} not found)` : `exited with ${exited}`}. Log: ${cli} dev log`,
-        `stift ran \`${pm} run dev\` in ${where} in the background and it ${exited === 'not found' ? `failed: ${pm} was not found` : `exited with ${exited}`}. The last lines of its output (${log}):\n${tail}`,
-      )
+      return { ...base, exited, log, tail }
     }
   }
-  return say(
+  return base
+}
+
+/** The SessionStart hook: Claude Code's hook output, or null to say nothing. */
+export async function sessionStart(project, { wait = 10_000 } = {}) {
+  if (process.env.STIFT_DEV === '0') return null
+  const r = await ensure(project, { wait })
+  if (!r) return null
+  const { pm, cli, where, marker: m } = r
+  if (m && !r.started) return hookSay(`stift: ${m.url} is running.`, `The app's dev server runs at ${m.url} (pid ${m.pid}). Don't start another one.`)
+  if (m)
+    return hookSay(
+      `stift started the dev server: ${m.url}  (log: ${cli} dev log · stop: ${cli} dev stop · STIFT_DEV=0 turns this off)`,
+      `stift started the app's dev server in the background (\`${pm} run dev\` in ${where}): ${m.url}, pid ${m.pid}. It keeps running after this session ends. Don't start another one. Its output, with any build errors: \`${cli} dev log\`; \`${cli} dev stop\` stops it.`,
+    )
+  if (r.exited !== undefined)
+    return hookSay(
+      `stift couldn't start the dev server: ${pm} run dev ${r.exited === 'not found' ? `failed (${pm} not found)` : `exited with ${r.exited}`}. Log: ${cli} dev log`,
+      `stift ran \`${pm} run dev\` in ${where} in the background and it ${r.exited === 'not found' ? `failed: ${pm} was not found` : `exited with ${r.exited}`}. The last lines of its output (${r.log}):\n${r.tail}`,
+    )
+  return hookSay(
     `stift is starting the dev server (${pm} run dev in ${where}). Log: ${cli} dev log`,
     `stift is starting the app's dev server in the background (\`${pm} run dev\` in ${where}); it isn't listening yet. Don't start another one. Its output: \`${cli} dev log\`.`,
   )
 }
+
+const hookSay = (message, context) => ({ systemMessage: message, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } })
 
 /** Stops the dev server the hook started for `app`; a sentence about what it did. */
 export async function stop(app) {

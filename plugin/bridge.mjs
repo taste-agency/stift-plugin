@@ -36,6 +36,7 @@ const STOPPED = {
   account_on_hold: 'account on hold',
   server_error: 'the API is overloaded',
   max_output_tokens: 'the reply got too long',
+  aborted: 'interrupted',
 }
 const clip = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : [])
