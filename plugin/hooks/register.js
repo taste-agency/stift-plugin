@@ -8,15 +8,23 @@
 //                   and the plugin's PreToolUse hook (allow.mjs) allows its edits inside the project, no others.
 //   tool.call       tells the dev server what the session does (the page's tab, undo), and refuses the shell commands
 //                   the dev server refuses during a comment's turn (git writes, formatters, the dev server).
-//   turn.complete   tells the dev server the turn ended, and hands over a comment Claude Code dropped (Esc).
+//   turn.complete   tells the dev server the turn ended, and hands over a comment Claude Code dropped (Esc). A
+//                   comment's turn the person interrupted (Esc) isn't over: in Claude Code their next message goes on
+//                   with it, so the next turn, whoever starts it, is that comment's (the edit gate, undo, the page).
 //   /stift          sets stift up in this project with code, not a model turn: `stift init` (package, config, dev
 //                   server) while Claude Code's own dialog asks the one question, telemetry. Then the page opens.
-//   the band        a dim line above the prompt: what stift does here.
+//   the band        a dim line above the prompt: what stift does here, always starting `stift · ` (band()).
 //
 // With an older package (its dev server has no /@stift/next), the mod stays quiet and the plugin's older hooks and
 // MCP bridge listen, as before.
 
 const POLL_FAIL_MS = 3000
+/**
+ * The oldest npm package this plugin works with (its dev server has /@stift/next). /stift asks for ^this, not for the
+ * plugin's own version: a package manager that holds new releases back for a day (pnpm 11 and later) then picks the
+ * newest it allows, and a release of today needs no exception. Raise it only when the mod needs something newer.
+ */
+export const PACKAGE_MIN = '0.6.0'
 let state = null // the band's text, or null for none
 let loop = 0 // the current listening loop; a newer one ends the older at its next turn
 let target = null // { api, token, url, project }
@@ -28,9 +36,12 @@ let commentTurn = null // { turnId, n } while a comment's turn runs
 let unsent = [] // comments Claude Code dropped (after Esc, a Stop stands until the person types): tried again
 let retrying = false
 let settingUp = false
+let interrupted = null // a comment's numbers whose turn the person interrupted: the next turn goes on with it
+let restartAt = null // /stift updated the package, and the dev server the person runs still has the older one
 
+/** The band's one line: `stift · <text>`, or nothing. Every line it shows comes through here. */
 const band = ($, text) => {
-  state = text
+  state = text ? `stift · ${text}` : null
   $.ui.invalidate('ui.render')
 }
 const debug = ($, text) => $.ui.log(`stift: ${text}`, { to: 'debug' })
@@ -47,7 +58,9 @@ async function node($, args, timeoutMs = 30_000) {
 }
 
 const turnFile = () => `${home}/.stift/turn-${sid}`
+/** The mod's mark (shared.mjs, modMark): `starting`, `1` while it listens, empty when it doesn't. */
 const modFile = () => `${home}/.stift/sessions/mod-${sid}`
+const mark = ($, text) => $.fs.write(modFile(), text).catch(() => {})
 
 async function post($, body) {
   if (!target) return {}
@@ -63,28 +76,43 @@ async function post($, body) {
   }
 }
 
-/** Finds the app and its dev server (starting one with `start`), then listens; says in the band what it found. */
+/**
+ * Finds the app and its dev server (starting one with `start`), then listens; says in the band what it found. While
+ * it doesn't listen it looks again: every 10 s where the project uses stift (a dev server started or restarted later),
+ * and after each turn anywhere (a turn may have set stift up).
+ */
 async function find($, start) {
   const f = await node($, ['find', cwd, ...(start ? ['--start'] : [])], 60_000)
-  if (!f) return band($, null)
-  if (!f.stift) return band($, f.candidate ? 'stift · type /stift to add it to this app' : null)
+  if (!f?.stift || !f.api) await mark($, '') // the old hooks listen here, or nothing does
+  if (!f) return band($, null), null
+  noticeAutoUpdate($, f)
+  if (!f.stift) return band($, f.candidate ? 'type /stift to add it to this app' : null), f
   if (!f.api) {
-    // No dev server running, or one from a package older than 0.6: the old hooks listen there. Looked for again in a
-    // while, so a dev server the person starts or updates is heard in this session.
     target = null
     loop += 1
     const mine = loop
     $.clock.after(10_000, () => void (mine === loop && find($, false)))
-    if (f.url) return band($, 'stift is older here: run /stift to update it')
-    return band($, f.failed ? `stift · the dev server didn't start (${f.failed}): ${f.cli} dev log` : 'stift · no dev server runs')
+    // A dev server running an older package: the old hooks listen there. Restarted, it has the new one.
+    const updated = restartAt || (f.installed && !older(f.installed, PACKAGE_MIN))
+    if (f.url) band($, updated ? `restart the dev server at ${f.url}: it still runs the older stift` : 'the package here is older: type /stift to update it')
+    else band($, f.failed ? `the dev server didn't start (${f.failed}): ${f.cli} dev log` : 'no dev server runs')
+    return f
   }
+  restartAt = null
   target = { api: f.api, token: f.token, url: f.url, project: f.project }
   band($, listeningLine({}))
-  await $.fs.write(modFile(), '1').catch(() => {})
+  await mark($, '1')
   loop += 1
   const mine = loop
   $.clock.after(0, () => void listen($, mine, 0))
   return f
+}
+
+/** Whether version `a` is older than `b`, by major.minor.patch. */
+function older(a, b) {
+  const [x, y] = [a, b].map((v) => (/^(\d+)\.(\d+)\.(\d+)/.exec(v ?? '') ?? []).slice(1).map(Number))
+  const i = x.findIndex((n, k) => n !== y[k])
+  return i >= 0 && x[i] < y[i]
 }
 
 /** One long poll at a time; each ends with comments or after 20 s, and the next starts at once. */
@@ -101,17 +129,20 @@ async function listen($, mine, failures) {
   if (mine !== loop) return
   if (!r || r.status !== 200) {
     // The dev server stopped, or restarted with a new token: find it again, without starting one.
-    band($, 'stift · the dev server stopped')
+    band($, 'the dev server stopped')
     if (failures >= 2) return void $.clock.after(POLL_FAIL_MS * 2, () => void find($, false))
     return void $.clock.after(POLL_FAIL_MS, () => void listen($, mine, failures + 1))
   }
   const a = JSON.parse(r.text || '{}')
-  if (failures || state !== listeningLine(a)) band($, listeningLine(a))
+  if (!unsent.length && (failures || state !== `stift · ${listeningLine(a)}`)) band($, listeningLine(a))
   if (typeof a.text === 'string' && a.text) await hand($, { n: a.n ?? [], text: a.text })
   $.clock.after(0, () => void listen($, mine, 0))
 }
 
-const listeningLine = (a) => (a.other ? 'stift · another session has stift' : `stift · listening · ${target?.url ?? ''}`.replace(/ · $/, ''))
+const listeningLine = (a) =>
+  a.other ? 'another session has stift' : interrupted ? `#${interrupted[0]} was interrupted: your next message goes on with it` : `listening · ${target?.url ?? ''}`.replace(/ · $/, '')
+/** The band's line while listening, unless a comment waits. */
+const listened = ($) => !unsent.length && band($, listeningLine({}))
 
 /**
  * Hands a comment's prompt to the session as a turn of its own. Claude Code drops a plugin's prompt while the person's
@@ -121,12 +152,12 @@ const listeningLine = (a) => (a.other ? 'stift · another session has stift' : `
 async function hand($, c) {
   pending = c
   const sent = await $.prompt.submit({ text: c.text }).catch((err) => ({ drop: String(err) }))
-  if (sent.drop === undefined) return void (target && !unsent.length && state !== listeningLine({}) && band($, listeningLine({})))
+  if (sent.drop === undefined) return void (target && listened($))
   debug($, `comment dropped: ${sent.drop}`)
   pending = null
   unsent.push(c)
   void post($, { kind: 'dropped' })
-  band($, `stift · ${unsent.length > 1 ? `${unsent.length} comments wait` : 'a comment waits'}: send any message to go on`)
+  band($, `${unsent.length > 1 ? `${unsent.length} comments wait` : 'a comment waits'}: Claude Code holds it after Esc until you send a message`)
   if (!retrying) (retrying = true), $.clock.after(10_000, () => void retry($))
 }
 
@@ -147,6 +178,9 @@ export function register(on) {
     sid = await $.session.id()
     cwd = e.cwd
     home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? ''
+    // From now until find() knows: the session's old bridge takes no comments, they wait for this mod (dev.mjs).
+    await mark($, 'starting')
+    void noticeUpdate($)
     await $.command.register({ name: 'stift', description: 'Set stift up in this app: comment on the running page, this session makes each change' }).catch((err) => debug($, `register /stift: ${err}`))
     $.clock.after(0, () => void find($, true))
     return started
@@ -154,6 +188,9 @@ export function register(on) {
 
   on('session.end', async ($, e, next) => {
     loop += 1
+    // Said, not left to a timeout: a comment sent from now on waits for the next session, and the page says so.
+    await post($, { kind: 'bye' })
+    target = null
     if (sid) {
       await $.fs.write(modFile(), '').catch(() => {})
       await $.fs.write(turnFile(), '').catch(() => {})
@@ -170,9 +207,13 @@ export function register(on) {
     const c = pending
     if (c && (c.n.length === 0 || e.text.includes(`stift #${c.n[0]}`))) {
       pending = null
-      commentTurn = { turnId: e.turnId, n: c.n }
-      await $.fs.write(turnFile(), JSON.stringify({ dir: target.project, n: c.n })).catch(() => {})
-      void post($, { kind: 'turn', comment: true, turn: e.turnId })
+      await own($, e.turnId, c.n)
+    } else if (interrupted) {
+      // The person's message after Esc during a comment: Claude Code goes on with the comment, so this turn is its.
+      const n = interrupted
+      interrupted = null
+      await own($, e.turnId, n)
+      listened($)
     } else void post($, { kind: 'turn', comment: false, turn: e.turnId, prompt: e.text.slice(0, 8000) })
     return out
   })
@@ -200,12 +241,19 @@ export function register(on) {
     const done = await next(e)
     if (e.agentId !== undefined) return done
     if (commentTurn && commentTurn.turnId === e.turnId) {
+      const { n } = commentTurn
       commentTurn = null
       await $.fs.write(turnFile(), '').catch(() => {})
-      const failure = e.reason === 'aborted' ? 'aborted' : e.reason === 'error' ? 'server_error' : undefined
-      void post($, { kind: 'end', comment: true, turn: e.turnId, failure })
+      if (e.reason === 'aborted') {
+        // Esc: the comment isn't over. The person's next message goes on with it, in a turn that is the comment's.
+        interrupted = n
+        void post($, { kind: 'end', comment: true, turn: e.turnId, interrupted: true })
+        band($, listeningLine({}))
+      } else void post($, { kind: 'end', comment: true, turn: e.turnId, failure: e.reason === 'error' ? 'server_error' : undefined })
     } else if (target) void post($, { kind: 'end', comment: false, turn: e.turnId })
     if (unsent.length) $.clock.after(0, () => retry($))
+    // Not listening: this turn may have set stift up, or started the dev server.
+    if (!target && state && !settingUp) $.clock.after(0, () => void find($, false))
     return done
   })
 
@@ -216,6 +264,41 @@ export function register(on) {
   })
 }
 
+/** Makes the turn `turnId` the work on comments `n`: the edit gate allows its edits, the dev server records them. */
+async function own($, turnId, n) {
+  commentTurn = { turnId, n }
+  await $.fs.write(turnFile(), JSON.stringify({ dir: target.project, n })).catch(() => {})
+  void post($, { kind: 'turn', comment: true, turn: turnId })
+}
+
+/** The plugin updated itself since the last session: said once. */
+async function noticeUpdate($) {
+  try {
+    const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))
+    const was = await $.store.get('version')
+    if (was !== version) await $.store.set('version', version)
+    if (was && was !== version) await $.ui.toast(`stift updated to ${version}`)
+  } catch (err) {
+    debug($, `update notice: ${err}`)
+  }
+}
+
+/**
+ * Claude Code drops `autoUpdate` from the stift marketplace's entry in the user's settings when a command declares the
+ * marketplace again (`claude plugin install … --marketplace`, `claude plugin marketplace add`). The person had it on,
+ * and nothing they did turned it off: they are told once, with where to turn it back on.
+ */
+async function noticeAutoUpdate($, f) {
+  try {
+    if (f.autoUpdate === undefined) return
+    const was = await $.store.get('autoUpdate')
+    if (was !== f.autoUpdate) await $.store.set('autoUpdate', f.autoUpdate)
+    if (was === true && f.autoUpdate === null) await $.ui.toast("stift: auto-update for its marketplace went off. Turn it on again in /plugin, Marketplaces, stift.", { timeoutMs: 12_000 })
+  } catch (err) {
+    debug($, `auto-update notice: ${err}`)
+  }
+}
+
 /** /stift: `stift init` in the project, the telemetry question beside it, then the page. A command's answer, shown to the person alone. */
 async function setup($) {
   if (settingUp) return { text: 'stift is being set up already.', isTextDisplayOnly: true }
@@ -224,12 +307,11 @@ async function setup($) {
     cwd ||= await $.session.cwd()
     const f = await node($, ['find', cwd])
     // Asked while the install runs: the person's own answer, never Claude's.
-    const asked = f && f.telemetry === null && !f.telemetryOff ? askTelemetry($) : Promise.resolve(null)
-    const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))
-    const spec = (await $.env.get('STIFT_PACKAGE')) || `@taste-agency/stift@^${version}`
-    band($, 'stift · setting up…')
+    const asked = f && f.telemetry === null && !f.telemetryOff ? askTelemetry($) : Promise.resolve()
+    const spec = (await $.env.get('STIFT_PACKAGE')) || `@taste-agency/stift@^${PACKAGE_MIN}`
+    band($, 'setting up…')
     const lines = []
-    const run = $.process.spawn({ argv: ['npx', '-y', '--package', spec, 'stift', 'init'], cwd, env: { npm_config_yes: 'true', FORCE_COLOR: '0' } })
+    const run = $.process.spawn({ argv: ['npx', '-y', '--package', spec, 'stift', 'init', '--min', PACKAGE_MIN], cwd, env: { npm_config_yes: 'true', FORCE_COLOR: '0' } })
     let buf = ''
     for await (const chunk of run) {
       buf += chunk.text
@@ -237,38 +319,56 @@ async function setup($) {
         const line = buf.slice(0, nl).trim()
         if (!line) continue
         lines.push(line)
-        if (/…$/.test(line)) band($, `stift · ${line[0].toLowerCase()}${line.slice(1)}`)
+        if (/…$/.test(line)) band($, `${line[0].toLowerCase()}${line.slice(1)}`)
       }
     }
     if (buf.trim()) lines.push(buf.trim())
     const { code } = await run.result
-    const answered = await asked
-    const ready = lines.find((l) => l.startsWith('READY '))?.slice(6)
-    const said = lines.filter((l) => !/…$/.test(l) && !l.startsWith('READY ') && !/^npm (warn|notice)/i.test(l))
-    if (code === 1 || code === null) {
+    await asked
+    const r = result(lines)
+    if (code === 1 || code === null || !r) {
       await find($, false)
-      return { text: `stift couldn't set up this app:\n${said.slice(-10).join('\n')}`, isTextDisplayOnly: true }
+      const said = lines.filter((l) => !/…$/.test(l) && !/^RESULT /.test(l) && !/^npm (warn|notice)/i.test(l))
+      return { text: `couldn't set stift up in this app:\n${said.slice(-10).join('\n')}`, isTextDisplayOnly: true }
     }
-    const found = await find($, true)
-    const url = ready ?? found?.url
-    if (url) await node($, ['open', url])
-    const tele = answered ? `Telemetry: ${answered}. \`stift telemetry\` changes it.` : null
-    const head = url ? `stift is ready: ${url} · press C on the page to comment · this session makes the changes` : 'stift is set up. Start the dev server as you do, and stift is on its page.'
-    const text = [head, ...said.filter((l) => !/^(TODO|LEFT)/.test(l) && !/^Added stift|has stift already|^Added @/.test(l)), tele].filter(Boolean).join('\n')
-    const todo = said.filter((l) => /^(TODO|LEFT)/.test(l))
-    if (code === 2 && todo.length) {
+    restartAt = r.restart
+    const found = await find($, !r.restart)
+    const url = r.url ?? found?.url
+    if (url && !r.restart) await node($, ['open', url])
+    // What was stored, not what the dialog returned: a dismissed dialog ("Chat about this") stored nothing.
+    const now = found ?? f
+    const tele = !now || now.telemetryOff ? null : now.telemetry === null ? 'Telemetry: not answered, so nothing is sent. `npx stift telemetry` in a terminal answers it.' : `Telemetry: ${TELEMETRY_WORDS[now.telemetry] ?? now.telemetry}. \`npx stift telemetry\` changes it.`
+    const head = r.restart
+      ? `restart the dev server at ${r.restart} so it loads the new stift. Comments still reach this session until then, and it picks up the restart by itself.`
+      : url
+        ? `ready at ${url} · press C on the page to comment · this session makes the changes`
+        : 'set up. Start the dev server as you do, and stift is on its page.'
+    const text = [head, ...r.notes, tele].filter(Boolean).join('\n')
+    if (code === 2 && r.todo.length) {
       // The one step left for an agent: a config stift couldn't edit itself.
-      $.clock.after(0, () => void $.prompt.submit({ text: `stift's setup (stift init) left this to do in this project:\n${todo.join('\n')}\nDo it, then say in one line that stift is ready.` }))
+      $.clock.after(0, () => void $.prompt.submit({ text: `stift's setup (stift init) left this to do in this project:\n${r.todo.join('\n')}\nDo it, then say in one line that stift is ready.` }))
     }
     return { text, isTextDisplayOnly: true }
   } catch (err) {
-    return { text: `stift couldn't set up this app: ${String(err)}`, isTextDisplayOnly: true }
+    return { text: `couldn't set stift up in this app: ${String(err)}`, isTextDisplayOnly: true }
   } finally {
     settingUp = false
   }
 }
 
-/** The telemetry question, in Claude Code's own dialog; stores the answer. Its words for the ready text, or null when dismissed. */
+const TELEMETRY_WORDS = { no: 'nothing is sent', usage: 'usage only', content: 'usage and comment text' }
+
+/** `stift init`'s RESULT line: { url, restart, notes, todo }, or null when it printed none. */
+function result(lines) {
+  try {
+    const r = JSON.parse(lines.findLast((l) => l.startsWith('RESULT '))?.slice(7) ?? 'null')
+    return r && typeof r === 'object' ? { url: r.url ?? null, restart: r.restart ?? null, notes: Array.isArray(r.notes) ? r.notes : [], todo: Array.isArray(r.todo) ? r.todo : [] } : null
+  } catch {
+    return null
+  }
+}
+
+/** The telemetry question, in Claude Code's own dialog; stores the answer. Anything but the two answers stores nothing. */
 async function askTelemetry($) {
   const yes = 'Usage only'
   const no = 'Nothing'
@@ -278,7 +378,5 @@ async function askTelemetry($) {
       header: 'stift',
     })
     .catch(() => null)
-  if (answer !== yes && answer !== no) return null
-  await node($, ['telemetry', answer === yes ? 'usage' : 'no'])
-  return answer === yes ? 'usage only' : 'nothing is sent'
+  if (answer === yes || answer === no) await node($, ['telemetry', answer === yes ? 'usage' : 'no'])
 }

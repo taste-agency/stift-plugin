@@ -5,10 +5,12 @@ Comment on your running web app in the browser; the Claude Code session open in 
 This repository is the Claude Code marketplace for stift: the plugin only. The app side is the [`@taste-agency/stift`](https://www.npmjs.com/package/@taste-agency/stift) npm package. To set stift up in a project, run this in it:
 
 ```sh
-claude "Set up stift: follow https://getstift.vercel.app/install.md"
+claude plugin install stift --marketplace taste-agency/stift-plugin && claude "/stift"
 ```
 
-- [INSTALL.md](INSTALL.md): what that prompt does, step by step, and how to upgrade from the old stift.
+In a Claude Code session that is open already, or in the desktop app: `/plugin install stift --marketplace taste-agency/stift-plugin`, then `/stift`. `/stift` adds the package to the app and stift to its config, starts the dev server and opens the page, with no model turn; Claude Code's own dialog asks the one question about telemetry.
+
+- [INSTALL.md](INSTALL.md): the same for an agent (`claude "Set up stift: follow https://getstift.vercel.app/install.md"`), and how to upgrade from the old stift.
 - [TELEMETRY.md](TELEMETRY.md): what stift sends and how to turn it off.
 - [LICENSE](LICENSE).
 

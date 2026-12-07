@@ -23,7 +23,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { describe } from './activity.mjs'
 import { has, merge, read } from './history.mjs'
-import { against, bridgeFile, DIR, PROTOCOL, real, realFile, sessionMark } from './shared.mjs'
+import { against, bridgeFile, DIR, modState, PROTOCOL, real, realFile, sessionMark } from './shared.mjs'
 import { Telemetry } from './telemetry.mjs'
 
 const EDITS = /^(Edit|MultiEdit|Write|NotebookEdit)$/
@@ -145,7 +145,7 @@ export class Bridge {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
     // `protocol` is what 0.4 packages read: a number above theirs makes the page say to update the package.
     const standIn = this.standIn ? { standIn: this.owner.session } : {}
-    fs.writeFileSync(bridgeFile(this.dir), JSON.stringify({ url, token: this.token, pid: process.pid, dir: this.dir, protocol: 2, semver: PROTOCOL, ...standIn }), { mode: 0o600 })
+    fs.writeFileSync(bridgeFile(this.dir), JSON.stringify({ url, token: this.token, pid: process.pid, dir: this.dir, protocol: 2, semver: PROTOCOL, session: this.owner.session, ...standIn }), { mode: 0o600 })
     if (!this.standIn) fs.mkdirSync(path.dirname(sessionMark(this.owner)), { recursive: true }), fs.writeFileSync(sessionMark(this.owner), '')
     this.telemetry.capture('session_start')
   }
@@ -443,6 +443,9 @@ export class Bridge {
     for await (const chunk of req) if ((raw += chunk).length > 8 * 1024 * 1024) return send(413, {})
     const body = JSON.parse(raw || '{}')
     if (req.url === '/comment') {
+      // The session's mod listens, or is about to: the comment waits for it in the dev server, not here, where the
+      // hooks that would hand it over stand aside for the mod (listen.mjs).
+      if (this.owner.session && modState(this.owner.session)) return send(409, { error: 'the mod listens in this session' })
       const r = this.addComment(body)
       return send(r.status, r.body)
     }

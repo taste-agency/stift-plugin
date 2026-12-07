@@ -4,7 +4,7 @@ stift is an alpha. To learn how it's used and to make it better, it can send dat
 
 ## Your answer
 
-`stift setup` asks once, in your own terminal:
+`/stift` asks once, in Claude Code's own dialog, while it sets stift up: **Usage only** or **Nothing**. If you close the dialog without one of the two, nothing is stored, nothing is sent, and `/stift` says so. `stift telemetry` in your own terminal asks the full question:
 
 > Help improve stift? It can send the stift team, on PostHog EU: usage (sessions, comments, text edits and undos, the HTML tags and file types they touch, your OS and Node version) and, if you choose, the text of your comments, which can include code from your project. The team may use it to improve stift and to train AI models. Nothing is sent until you answer.
 
@@ -12,7 +12,7 @@ stift is an alpha. To learn how it's used and to make it better, it can send dat
 - **Usage only:** usage and structure, below; never the text of your comments.
 - **Usage and comment text:** that, and the text of each comment.
 
-Run `stift telemetry` to see your answer and change it. It's kept on this machine in `~/.stift/telemetry.json`. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one runs setup, nothing is sent until you run `stift telemetry` yourself.
+Run `stift telemetry` to see your answer and change it. It's kept on this machine in `~/.stift/telemetry.json`. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one sets stift up, nothing is sent until you answer yourself.
 
 ## What
 

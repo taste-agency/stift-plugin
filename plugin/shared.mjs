@@ -127,5 +127,23 @@ export const usesStift = (dir) => appDirs(dir).some(listsStift)
  */
 export const sessionMark = (owner) => path.join(DIR, 'sessions', /^[\w-]{1,100}$/.test(owner.session ?? '') ? owner.session : `pid-${owner.pid}`)
 
+/**
+ * Written by the plugin's mod (hooks/register.js) for its session: `starting` from the session's start until it knows
+ * whether it listens, `1` while it does, empty or gone otherwise. A session's old MCP bridge (server.mjs) also runs
+ * while the mod listens: in such a session it takes no comments (they wait in the dev server for the mod), and the
+ * old hooks stand aside (listen.mjs).
+ */
+export const modMark = (session) => path.join(DIR, 'sessions', `mod-${session}`)
+/** What the mod of `session` says: 'starting', 'listening' or null. */
+export function modState(session) {
+  if (!/^[\w-]{1,100}$/.test(session ?? '')) return null
+  try {
+    const s = fs.readFileSync(modMark(session), 'utf8')
+    return s === '1' ? 'listening' : s === 'starting' ? 'starting' : null
+  } catch {
+    return null
+  }
+}
+
 export const callBridge = (b, route, body, timeoutMs) =>
   fetch(b.url + route, { method: 'POST', headers: { 'x-stift-token': b.token, 'x-stift-protocol': String(PROTOCOL) }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })

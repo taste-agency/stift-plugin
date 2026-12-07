@@ -50,9 +50,10 @@ if (tag) {
   if (!(sid && fs.existsSync(path.join(marks, sid))) && !fs.existsSync(path.join(marks, `pid-${process.ppid}`))) process.exit(0)
 }
 // The plugin's mod listens in this session (hooks/register.js): these hooks leave it to the mod, all but the edit gate.
+// Its mark says `1` while it listens (shared.mjs, modMark); read here without loading shared.mjs, for speed.
 const modded = () => {
   try {
-    return fs.statSync(path.join(os.homedir(), '.stift', 'sessions', `mod-${process.env.CLAUDE_CODE_SESSION_ID}`)).size > 0
+    return fs.readFileSync(path.join(os.homedir(), '.stift', 'sessions', `mod-${process.env.CLAUDE_CODE_SESSION_ID}`), 'utf8') === '1'
   } catch {
     return false
   }

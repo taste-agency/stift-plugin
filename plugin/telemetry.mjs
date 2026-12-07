@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Telemetry (TELEMETRY.md), from the Node side only: the bridge and the dev server. Opt-in: nothing is sent until the
-// person answered QUESTION in their own terminal (`stift setup` or `stift telemetry`). An agent's run never answers.
+// person answered QUESTION in their own terminal (`stift init` or `stift telemetry`). An agent's run never answers.
 // DO_NOT_TRACK=1 and STIFT_TELEMETRY=0 win over any answer. One request per event, fire and forget.
 //
 //   stift telemetry    says what is sent now, and asks again
@@ -135,7 +135,7 @@ export class Telemetry {
 
 const AGENT = 'Nothing is sent until the person answers. Ask them to run `stift telemetry` in their own terminal; never answer for them.'
 
-/** What `stift setup` says, after asking a person who hasn't answered yet. */
+/** What `stift init` says in a terminal, after asking a person who hasn't answered yet. */
 export async function setup() {
   if (!answer() && !off(process.env) && person()) await ask()
   if (answer() || off(process.env)) return `Telemetry: ${state()}. \`stift telemetry\` changes it.`
