@@ -119,10 +119,25 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {boolean} listening    a session's mod polls
  * @property {{ text: string, busy: boolean, ok: boolean } | null} activity  the line about the work; `ok: false` when it failed
  * @property {{ top?: string, note?: string, label?: string, state?: string, file?: string } | null} [doing]  the session's step, for the tab (activity.mjs)
+ * @property {Edit[]} [edits]      what the running comment's turn edits, for the page's outlines (affected.js); empty between turns
  * @property {boolean} undo         there is a change to undo
  * @property {boolean} redo         there is one to redo
  * @property {true} [noPlugin]      no session listens, and Claude Code here hasn't installed the plugin (at user scope
  *                                  or for this folder): the page gives the install command instead of "Open Claude Code"
+ */
+
+/**
+ * One edit tool call of a comment's turn, as the dev server reads it before the tool writes (comments.mjs, noteEdit).
+ * Lines are 1-based and inclusive, [from, to].
+ * @typedef {object} Edit
+ * @property {number} id             numbers the edits, so the page tells a new one from one it has seen
+ * @property {string} [tool]         the tool call's ID
+ * @property {string} file           from the project folder
+ * @property {[number, number][]} now    the lines it changes in the file as it is before it writes
+ * @property {[number, number][]} turn   the lines the turn changed in the file, from before its first edit of it to after this one
+ * @property {string[]} [selectors]  a plain stylesheet's: the selectors of the rules on those lines
+ * @property {string[]} [importers]  a module without JSX, on Vite: the JSX files that import it
+ * @property {boolean} written       the tool ran: the page renders `turn` now
  */
 
 /**
