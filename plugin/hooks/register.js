@@ -265,7 +265,7 @@ export function register(on) {
     const res = out?.result && typeof out.result === 'object' ? out.result : {}
     const response = { stdout: res.stdout, stderr: res.stderr, mode: res.mode, numLines: res.numLines, numFiles: res.numFiles }
     const failed = out?.deny !== undefined || out?.isError === true
-    void post($, { kind: 'tool', phase: 'post', tool, id, input, comment, failed, response, original: 'originalFile' in res ? res.originalFile : undefined })
+    void post($, { kind: 'tool', phase: 'post', tool, id, input, comment, failed, response })
     return out
   })
 

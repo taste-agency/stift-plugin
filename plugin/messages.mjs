@@ -26,6 +26,7 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {number} pid      the dev server's process
  * @property {string} url      where the page is
  * @property {string} root     the app's folder
+ * @property {string} [version] the package the dev server loaded (0.7.0 and later): `stift init` compares it with the installed one
  * @property {string} api      the origin of NEXT and SESSION: the dev server's own on Vite, stift's 127.0.0.1 server on Next.js
  * @property {string} token    TOKEN_HEADER's value
  */
@@ -102,14 +103,13 @@ export const TOKEN_HEADER = 'x-stift-token'
 /**
  * The answer to undo or redo (history.mjs, step). `reason`: `nothing` to step, `busy` while a session writes (dev.mjs),
  * `changed` when something else changed the same lines since (`file` says where), `already` when the files already
- * were that way. `comments`: the IDs of the comments that made the change, when it came from a comment's turn.
+ * were that way, `dropped` when the same key pressed again on a refused step took it off its stack. `comments`: the
+ * IDs of the comments that made the change, when it came from a comment's turn.
  * @typedef {object} StepAnswer
  * @property {boolean} ok
- * @property {'nothing' | 'busy' | 'changed' | 'already'} [reason]
+ * @property {'nothing' | 'busy' | 'changed' | 'already' | 'dropped'} [reason]
  * @property {string[]} [files]     the files' names, when it wrote
  * @property {string} [file]
- * @property {boolean} [skippable]  refused, with a step below it: the same key again skips this one and takes that
- * @property {string} [skipped]     the file of the refused step this one skipped
  * @property {string[]} [comments]
  */
 
@@ -141,8 +141,8 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @typedef {{ kind: 'bye' }} Bye  the session ends: what it worked on goes to the next one
  * @typedef {{ kind: 'dropped' }} Dropped  Claude Code refused the comment's prompt (the person's Esc stands): the mod tries again
  * @typedef {{ kind: 'turn', comment: boolean, turn: string, prompt?: string }} Turn  a turn starts: the comment's (`comment`), or the person's with its prompt
- * @typedef {{ kind: 'tool', phase: 'pre' | 'post', tool: string, id?: string, input: object, comment: boolean, failed?: boolean, response?: object, original?: string | null }} Tool
- *   a tool call, before it runs or after; after an edit, `original` is the file as the tool read it (Claude Code's originalFile)
+ * @typedef {{ kind: 'tool', phase: 'pre' | 'post', tool: string, id?: string, input: object, comment: boolean, failed?: boolean, response?: object }} Tool
+ *   a tool call, before it runs or after
  * @typedef {{ kind: 'end', comment: boolean, turn: string, interrupted?: boolean, failed?: boolean, stale?: boolean }} End
  *   a turn ends: `interrupted` by the person (Esc: their next message goes on with it), `failed` on an error, `stale`: an
  *   interrupted comment's turn the person didn't go on with in time (register.js, INTERRUPTED_MS), over now
@@ -178,7 +178,6 @@ export function readEvent(body) {
         comment: e.comment === true,
         failed: e.failed === true,
         response: obj(e.response) ?? {},
-        ...((str(e.original) || e.original === null) && { original: e.original }),
       }
     case 'end':
       return { kind: 'end', comment: e.comment === true, turn: str(e.turn) ? e.turn : '', interrupted: e.interrupted === true, failed: e.failed === true, stale: e.stale === true }

@@ -18,7 +18,7 @@ stift is an alpha, free to use. It sends nothing to the stift team until the per
    npx -y --package @taste-agency/stift@latest stift init
    ```
 
-   It adds the `@taste-agency/stift` package and stift to the Vite or Next.js config, and starts the dev server. Its last line is `RESULT {json}`: `url` is the page, and `restart`, when set, is a dev server the person runs that still has an older stift. Exit 2: do what each line starting `TODO` says (a config it couldn't edit), and nothing else; pass on each line starting `LEFT`. Exit 1: say in one line what failed, and stop.
+   It adds the `@taste-agency/stift` package (or updates it to the newest version the package manager allows) and stift to the Vite or Next.js config, and starts the dev server. Its last line is `RESULT {json}`: `url` is the page, and `restart`, when set, is a dev server the person runs that still has an older stift. Exit 2: do what each line starting `TODO` says (a config it couldn't edit), and nothing else; pass on each line starting `LEFT`. Exit 1: say in one line what failed, and stop.
 4. **Tell the person**, in one short message: the page's URL, and the line for their Claude Code version. With `restart` set, first: "Restart your dev server at <restart>, so it loads the new stift."
 
    - 2.1.339 or later: "When this reply ends, Claude Code turns stift on here, asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."

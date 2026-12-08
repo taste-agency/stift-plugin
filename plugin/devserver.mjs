@@ -1,7 +1,7 @@
 // The app's dev server, started with Claude Code: on any day after setup, opening a session in the project brings
 // the page up too.
 //
-//   marker   each dev server with stift (vite.mjs, next.mjs) writes ~/.stift/<hash>.dev, { pid, url, root }, once it
+//   marker   each dev server with stift (vite.mjs, next.mjs) writes ~/.stift/<hash>.dev, { pid, url, root, version }, once it
 //            listens, however it was started, and takes it out when it closes. A live one means "it runs, there".
 //            It also has `api` and `token`: where the plugin's mod polls for comments (dev.mjs, modRoute), and the
 //            secret it sends (messages.mjs, Marker). The file is the user's alone (0600).
@@ -39,6 +39,9 @@ const alive = (pid) => {
 }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 
+/** The package this dev server loaded: in its marker, so `stift init` knows whether an update needs a restart. */
+const VERSION = read(new URL('./package.json', import.meta.url))?.version
+
 /** Called by the dev server once it listens at `url`: writes its marker, with `extra` ({ api, token }). Returns what takes it out again. */
 export function serving(root, url, extra = {}) {
   const file = markerFile(root)
@@ -47,7 +50,7 @@ export function serving(root, url, extra = {}) {
   }
   try {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, url, root: real(root), ...extra }), { mode: 0o600 })
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, url, root: real(root), version: VERSION, ...extra }), { mode: 0o600 })
     process.once('exit', gone)
   } catch {}
   return gone
