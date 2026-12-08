@@ -2,7 +2,7 @@
 
 Comment on your running web app in the browser; the Claude Code session open in your project makes each change. React on Vite or Next.js, dev only.
 
-This repository is the Claude Code marketplace for stift: the plugin only. The app side is the [`@taste-agency/stift`](https://www.npmjs.com/package/@taste-agency/stift) npm package. To set stift up in a project, run this in it:
+This repository is the Claude Code marketplace for stift: one entry, the plugin in `plugin/`, whose files each release takes from the [`@taste-agency/stift`](https://www.npmjs.com/package/@taste-agency/stift) npm package of the same version. That package is both the plugin and the app side. To set stift up in a project, run this in it:
 
 ```sh
 claude plugin install stift --marketplace taste-agency/stift-plugin && claude "/stift"

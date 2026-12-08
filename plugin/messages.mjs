@@ -121,6 +121,8 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {{ top?: string, note?: string, label?: string, state?: string, file?: string } | null} [doing]  the session's step, for the tab (activity.mjs)
  * @property {boolean} undo         there is a change to undo
  * @property {boolean} redo         there is one to redo
+ * @property {true} [noPlugin]      no session listens, and Claude Code here hasn't installed the plugin (at user scope
+ *                                  or for this folder): the page gives the install command instead of "Open Claude Code"
  */
 
 /**
@@ -143,9 +145,10 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @typedef {{ kind: 'turn', comment: boolean, turn: string, prompt?: string }} Turn  a turn starts: the comment's (`comment`), or the person's with its prompt
  * @typedef {{ kind: 'tool', phase: 'pre' | 'post', tool: string, id?: string, input: object, comment: boolean, failed?: boolean, response?: object }} Tool
  *   a tool call, before it runs or after
- * @typedef {{ kind: 'end', comment: boolean, turn: string, interrupted?: boolean, failed?: boolean, stale?: boolean }} End
+ * @typedef {{ kind: 'end', comment: boolean, turn: string, interrupted?: boolean, failed?: boolean, stale?: boolean, last?: string }} End
  *   a turn ends: `interrupted` by the person (Esc: their next message goes on with it), `failed` on an error, `stale`: an
- *   interrupted comment's turn the person didn't go on with in time (register.js, INTERRUPTED_MS), over now
+ *   interrupted comment's turn the person didn't go on with in time (register.js, INTERRUPTED_MS), over now; `last`:
+ *   the end of Claude's last text, whose ▶ line says what it did with the comment
  * @typedef {Hello | Bye | Dropped | Turn | Tool | End} SessionEvent
  */
 
@@ -180,7 +183,7 @@ export function readEvent(body) {
         response: obj(e.response) ?? {},
       }
     case 'end':
-      return { kind: 'end', comment: e.comment === true, turn: str(e.turn) ? e.turn : '', interrupted: e.interrupted === true, failed: e.failed === true, stale: e.stale === true }
+      return { kind: 'end', comment: e.comment === true, turn: str(e.turn) ? e.turn : '', interrupted: e.interrupted === true, failed: e.failed === true, stale: e.stale === true, last: str(e.last) ? e.last.slice(-4000) : '' }
   }
   return null
 }

@@ -11,7 +11,7 @@ stift is an alpha, free to use. It sends nothing to the stift team until the per
    claude plugin install stift --marketplace taste-agency/stift-plugin
    ```
 
-   In the Claude Code desktop app, `claude` may not be on PATH: use `"$CLAUDE_CODE_EXECPATH"` in its place, here and in step 1. When it says `stift@stift` is installed already, run `claude plugin update stift@stift` instead. If it fails, say in one line what failed and stop: don't troubleshoot it.
+   In the Claude Code desktop app, `claude` may not be on PATH: use `"$CLAUDE_CODE_EXECPATH"` in its place, here and in step 1. When it says `stift@stift` is installed already, run `claude plugin update stift@stift --scope user` instead: that updates the install that loads. A project whose `.claude/settings.json` turns stift on also gets a project-scope install from Claude Code, which doesn't load; without `--scope user`, the update reaches only that one. If it fails, say in one line what failed and stop: don't troubleshoot it.
 3. **Set stift up in the app**, in the project's folder:
 
    ```sh

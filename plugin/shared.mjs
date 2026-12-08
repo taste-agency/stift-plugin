@@ -27,6 +27,23 @@ export function realFile(file) {
   }
 }
 
+/** Claude Code's plugins folder for this user: under CLAUDE_CONFIG_DIR when it's set, as Claude Code reads it. */
+export const pluginsDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'plugins')
+
+/**
+ * Whether Claude Code has the stift plugin installed for `project`: at user scope, or for that folder. A project's
+ * .claude/settings.json turns it on, but Claude Code installs it only when the person asks; until then it loads at
+ * most in the session that trusted the folder. undefined when Claude Code has no record of installs here at all.
+ */
+export function pluginInstalled(project) {
+  try {
+    const installs = JSON.parse(fs.readFileSync(path.join(pluginsDir(), 'installed_plugins.json'), 'utf8')).plugins?.['stift@stift'] ?? []
+    return installs.some((i) => i.scope === 'user' || (i.projectPath && real(i.projectPath) === real(project)))
+  } catch {
+    return undefined
+  }
+}
+
 /** A file of the project folder `dir` under ~/.stift, such as its dev server's marker (`dev`) or undo history (`history`). Windows paths ignore case. */
 export const projectFile = (dir, ext) => path.join(DIR, `${crypto.createHash('sha1').update(process.platform === 'win32' ? real(dir).toLowerCase() : real(dir)).digest('hex').slice(0, 16)}.${ext}`)
 

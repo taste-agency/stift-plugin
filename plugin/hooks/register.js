@@ -16,6 +16,9 @@
 //   after an agent  an agent that follows INSTALL.md runs `stift init` itself, in the turn that installed the plugin.
 //                   The first session that then listens to the app asks the telemetry question and opens the page,
 //                   as /stift would have (welcome()).
+//   a teammate      whose session loaded stift only because the project's .claude/settings.json turns it on (Claude
+//                   Code does that in the session that trusts the folder, and not again until they install it) sees the
+//                   install command in the band, in place of its usual line, in that session only (NOT_INSTALLED).
 //   the band        a dim line above the prompt: what stift does here, always starting `stift · ` (band()).
 //
 // A package older than PACKAGE_MIN has a dev server without /@stift/next: the band says to update it (/stift) or to
@@ -50,9 +53,15 @@ let settingUp = false
 let interrupted = null // a comment's numbers whose turn the person interrupted: the next turn goes on with it
 let restartAt = null // /stift updated the package, and the dev server the person runs still has the older one
 
+/**
+ * The band while this copy of the plugin runs without an install (mod.mjs find, `unkept`), in place of what it says
+ * otherwise: the whole command fits 80 columns.
+ */
+const NOT_INSTALLED = 'not installed: claude plugin install stift@stift --scope user'
+let unkept = false
 /** The band's one line: `stift · <text>`, or nothing. Every line it shows comes through here. */
 const band = ($, text) => {
-  state = text ? `stift · ${text}` : null
+  state = text ? `stift · ${unkept ? NOT_INSTALLED : text}` : null
   $.ui.invalidate('ui.render')
 }
 const debug = ($, text) => $.ui.log(`stift: ${text}`, { to: 'debug' })
@@ -100,6 +109,7 @@ async function find($, start) {
   const f = await node($, ['find', cwd, ...(start ? ['--start'] : [])], 60_000)
   if (!f) return band($, null), null
   noticeAutoUpdate($, f)
+  unkept = !!(f.stift && f.unkept)
   if (!f.stift) return band($, f.candidate ? 'type /stift to add it to this app' : null), f
   if (!f.api) {
     target = null
@@ -288,7 +298,7 @@ export function register(on) {
           void post($, { kind: 'end', comment: true, turn: e.turnId, stale: true })
           listened($)
         })
-      } else void post($, { kind: 'end', comment: true, turn: e.turnId, failed: e.reason === 'error' })
+      } else void post($, { kind: 'end', comment: true, turn: e.turnId, failed: e.reason === 'error', last: e.answer?.slice(-4000) })
     } else if (target) void post($, { kind: 'end', comment: false, turn: e.turnId })
     if (unsent.length) $.clock.after(0, () => retry($))
     // Not listening: this turn may have set stift up, or started the dev server.

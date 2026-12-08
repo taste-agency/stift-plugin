@@ -11,6 +11,8 @@
 //                                  `answers`: what `stift telemetry` asks, without its hard line breaks, for /stift's dialog.
 //                                  `fresh`: when an agent's `stift init` set the app up, until a session settles it. `autoUpdate`:
 //                                  the stift marketplace's entry in Claude Code's user settings (null without the key).
+//                                  `unkept`: this plugin runs only because the project's settings turn it on, and isn't
+//                                  installed, so it won't load in the next session (unkept()).
 //   mod.mjs open <url>             opens the page in the browser (not with BROWSER=none)
 //   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs and sessionstart.mjs read them)
 //   mod.mjs telemetry <level>      stores the person's answer from Claude Code's dialog: no, usage or content
@@ -21,8 +23,9 @@ import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { ensure, findApp, running } from './devserver.mjs'
-import { appDirs, DIR, projectFile } from './shared.mjs'
+import { appDirs, DIR, pluginInstalled, pluginsDir, projectFile, real } from './shared.mjs'
 import { answer, ANSWERS, DIALOG_QUESTION, save } from './telemetry.mjs'
 
 const [cmd, arg, flag] = process.argv.slice(2)
@@ -50,6 +53,16 @@ function gitTop(dir) {
 }
 
 const telemetry = () => ({ telemetry: answer() ?? null, question: DIALOG_QUESTION, answers: ANSWERS, telemetryOff: process.env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? ''), autoUpdate: autoUpdate() })
+
+/**
+ * Whether this plugin runs here only because the project's .claude/settings.json turns it on: Claude Code loaded the
+ * stift marketplace's copy in the session that trusted the folder, but nothing installed it, so the next session
+ * doesn't load it. Not for a --plugin-dir checkout, nor an install at user scope or for this project.
+ */
+function unkept(project) {
+  const cache = real(path.join(pluginsDir(), 'cache', 'stift', 'stift')) + path.sep
+  return real(fileURLToPath(import.meta.url)).startsWith(cache) && !pluginInstalled(project)
+}
 
 /** The stift marketplace's `autoUpdate` in Claude Code's user settings: true or false, null without it, undefined without the entry. */
 function autoUpdate() {
@@ -96,6 +109,7 @@ if (cmd === 'find') {
       failed: r?.exited !== undefined ? `${r.pm} run dev exited with ${r.exited}` : null,
       cli: r?.cli ?? null,
       fresh: fresh(app.dir),
+      unkept: unkept(project),
       ...telemetry(),
     })
   }
