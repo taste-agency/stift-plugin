@@ -1,23 +1,34 @@
 # Set up stift in this project
 
-You are a coding agent in the person's project. stift lets them comment on their running web app in the browser; the Claude Code session open in the project makes each change, and any of them can be undone. stift's Claude Code plugin sets itself up in code, with its `/stift` command: your part is only to install the plugin. Don't add the package, edit configs or settings, or start anything yourself, and don't commit anything.
+You are a coding agent in the person's project. stift lets them comment on their running web app in the browser; the Claude Code session open in the project makes each change, and any of them can be undone. You set it up in this one turn with two commands, so the person types nothing: the Claude Code plugin, then stift's own setup from its npm package, which edits the app in code. Don't edit configs or settings yourself beyond what step 3 leaves you, don't start anything else, and don't commit anything.
 
-stift is an alpha, free to use. It sends nothing to the stift team until the person answers one question, which `/stift` asks in Claude Code's own dialog: https://getstift.vercel.app/telemetry.md says what each answer sends.
+stift is an alpha, free to use. It sends nothing to the stift team until the person answers one question, which the plugin asks in Claude Code's own dialog once it runs: https://getstift.vercel.app/telemetry.md says what each answer sends. Don't ask it yourself, and never answer it for them.
 
-1. **Check the prerequisites.** Node.js 18 or later (`node --version`), and a React app on Vite 6 or later or Next.js 15 or later: a `vite.config.*` or `next.config.*` next to a `package.json` that lists `react`, at the root or in a subfolder. If one is missing, say which in one line, how to get it, and stop.
+1. **Check the prerequisites.** Claude Code 2.1.287 or later (`claude --version`; `claude update` updates it), Node.js 22 or later (`node --version`), and a React app on Vite 6 or later or Next.js 15 or later: a `vite.config.*` or `next.config.*` next to a `package.json` that lists `react`, at the root or in a subfolder. If one is missing, say which in one line, how to get it, and stop. Note the Claude Code version for step 4.
 2. **Install the plugin**, in the project's folder:
 
    ```sh
    claude plugin install stift --marketplace taste-agency/stift-plugin
    ```
 
-   In the Claude Code desktop app, `claude` may not be on PATH: use `"$CLAUDE_CODE_EXECPATH"` in its place. When it says `stift@stift` is installed already, run `claude plugin update stift@stift` instead. If it fails, say in one line what failed and stop: don't troubleshoot it.
-3. **Tell the person**, exactly this and nothing else:
+   In the Claude Code desktop app, `claude` may not be on PATH: use `"$CLAUDE_CODE_EXECPATH"` in its place, here and in step 1. When it says `stift@stift` is installed already, run `claude plugin update stift@stift` instead. If it fails, say in one line what failed and stop: don't troubleshoot it.
+3. **Set stift up in the app**, in the project's folder:
 
-   **The stift plugin is installed.** Type `/reload-plugins`, then `/stift`. It adds stift to this app, starts the dev server and opens the page; this conversation then makes your changes. In a new Claude Code session, `/stift` alone does it.
+   ```sh
+   npx -y --package @taste-agency/stift@latest stift init
+   ```
+
+   It adds the `@taste-agency/stift` package and stift to the Vite or Next.js config, and starts the dev server. Its last line is `RESULT {json}`: `url` is the page, and `restart`, when set, is a dev server the person runs that still has an older stift. Exit 2: do what each line starting `TODO` says (a config it couldn't edit), and nothing else; pass on each line starting `LEFT`. Exit 1: say in one line what failed, and stop.
+4. **Tell the person**, in one short message: the page's URL, and the line for their Claude Code version. With `restart` set, first: "Restart your dev server at <restart>, so it loads the new stift."
+
+   - 2.1.339 or later: "When this reply ends, Claude Code turns stift on here, asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."
+   - 2.1.337: "When this reply ends, Claude Code asks whether to turn on stift: choose **Turn it on**. stift then asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."
+   - Older: "Type `/reload-plugins` to turn stift on here. It then asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."
+
+   In the Claude Code desktop app (`$CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), use its version's line, but in place of "asks you one question about telemetry" say: "The desktop app can't show stift's telemetry question, so nothing is sent until you run `npx stift telemetry` in a terminal."
 
 ## Upgrading from the old stift
 
 If the app has a `.stift/` folder, or its Vite or Next.js config imports from `./.stift/`, the old stift (with commits and Publish) is set up here. Take it out first, with the old plugin's own remove: if `~/.claude/plugins/marketplaces/stift/packages/claude-plugin/dist/stift.mjs` exists, run `node <that file> remove` from the project root (add `--dir <app>` when it asks). Otherwise tell the person to run `/stift:remove` in Claude Code before updating the plugin, and stop. Old commits and branches stay as they are.
 
-A project set up with stift 0.5 needs nothing from you: `/stift` updates the package and takes out the `Edit(/**)` rule that version added.
+A project set up with stift 0.5 needs nothing more from you: step 3 updates the package and takes out the `Edit(/**)` rule that version added.

@@ -2,33 +2,10 @@
   "modules": ["./register.js"],
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait", "start"], "timeout": 86400, "asyncRewake": true }] },
-      { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "dev"], "timeout": 30 }] }
-    ],
-    "Stop": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }
-    ],
-    "StopFailure": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "wait"], "timeout": 86400, "asyncRewake": true }] }
-    ],
-    "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] },
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
+      { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/sessionstart.mjs"], "timeout": 30 }] }
     ],
     "PreToolUse": [
-      { "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] },
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] },
       { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/allow.mjs"], "timeout": 5 }] }
-    ],
-    "PermissionRequest": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
-    ],
-    "PostToolUse": [
-      { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "tool"], "timeout": 3 }] },
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
-    ],
-    "PostToolUseFailure": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/listen.mjs", "activity"], "timeout": 5, "async": true }] }
     ]
   }
 }

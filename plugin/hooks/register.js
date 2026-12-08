@@ -2,8 +2,8 @@
 // inside Claude Code, so it needs no restart: installed in a running session, it listens at once.
 //
 //   session.start   finds the app (mod.mjs find, in Node), starts its dev server when none runs, and long-polls the
-//                   dev server for comments (GET /@stift/next). The dev server is the bridge: it writes each comment's
-//                   prompt text, so the wording and the rules update with the npm package, not with this plugin.
+//                   dev server for comments (GET /@stift/next). The dev server writes each comment's prompt text,
+//                   so the wording and the rules update with the npm package, not with this plugin.
 //   a comment       becomes a turn of its own ($.prompt.submit). While that turn runs, ~/.stift/turn-<session> says so,
 //                   and the plugin's PreToolUse hook (allow.mjs) allows its edits inside the project, no others.
 //   tool.call       tells the dev server what the session does (the page's tab, undo), and refuses the shell commands
@@ -13,17 +13,27 @@
 //                   with it, so the next turn, whoever starts it, is that comment's (the edit gate, undo, the page).
 //   /stift          sets stift up in this project with code, not a model turn: `stift init` (package, config, dev
 //                   server) while Claude Code's own dialog asks the one question, telemetry. Then the page opens.
+//   after an agent  an agent that follows INSTALL.md runs `stift init` itself, in the turn that installed the plugin.
+//                   The first session that then listens to the app asks the telemetry question and opens the page,
+//                   as /stift would have (welcome()).
 //   the band        a dim line above the prompt: what stift does here, always starting `stift · ` (band()).
 //
-// With an older package (its dev server has no /@stift/next), the mod stays quiet and the plugin's older hooks and
-// MCP bridge listen, as before.
+// A package older than PACKAGE_MIN has a dev server without /@stift/next: the band says to update it (/stift) or to
+// restart the dev server that still runs it. A Claude Code without mods (older than 2.1.287) never loads this file:
+// the plugin's SessionStart hook (sessionstart.mjs) says to update Claude Code there.
+
+import { NEXT, readNext, SESSION, TOKEN_HEADER } from '../messages.mjs'
 
 const POLL_FAIL_MS = 3000
+/** How long after an agent's `stift init` the first listening session still opens the page (welcome()). */
+const FRESH_MS = 60 * 60_000
+/** How long a comment the person interrupted (Esc) waits for their next message before it is given up. */
+const INTERRUPTED_MS = 10 * 60_000
 /**
  * The oldest npm package this plugin works with (its dev server has /@stift/next). /stift runs init from the package
- * of the plugin's own version, and init adds ^this to the app, not that version: a package manager that holds new
- * releases back for a day (pnpm 11 and later) then picks the newest it allows, and a release of today needs no
- * exception. Raise it only when the mod needs something newer.
+ * of the plugin's own version, and init adds >=this to the app, not that version: a package manager that holds new
+ * releases back for a day (pnpm 11 and later) then picks the newest it allows, a release of today needs no
+ * exception, and updates reach every later release. Raise it only when the mod needs something newer.
  */
 export const PACKAGE_MIN = '0.6.0'
 let state = null // the band's text, or null for none
@@ -59,16 +69,20 @@ async function node($, args, timeoutMs = 30_000) {
 }
 
 const turnFile = () => `${home}/.stift/turn-${sid}`
-/** The mod's mark (shared.mjs, modMark): `starting`, `1` while it listens, empty when it doesn't. */
+/** The mod's mark (shared.mjs, modMark): this Claude Code runs mods. The SessionStart hook looks for it. */
 const modFile = () => `${home}/.stift/sessions/mod-${sid}`
-const mark = ($, text) => $.fs.write(modFile(), text).catch(() => {})
 
+/**
+ * Reports to the dev server what the session does (messages.mjs).
+ * @param {import('../messages.mjs').SessionEvent} body
+ * @returns {Promise<import('../messages.mjs').SessionAnswer>}
+ */
 async function post($, body) {
   if (!target) return {}
   try {
-    const r = await $.http.fetch(`${target.api}/@stift/session`, {
+    const r = await $.http.fetch(`${target.api}${SESSION}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-stift-token': target.token },
+      headers: { 'content-type': 'application/json', [TOKEN_HEADER]: target.token },
       body: JSON.stringify({ session: sid, ...body }),
     })
     return r.ok ? JSON.parse(r.text || '{}') : {}
@@ -84,7 +98,6 @@ async function post($, body) {
  */
 async function find($, start) {
   const f = await node($, ['find', cwd, ...(start ? ['--start'] : [])], 60_000)
-  if (!f?.stift || !f.api) await mark($, '') // the old hooks listen here, or nothing does
   if (!f) return band($, null), null
   noticeAutoUpdate($, f)
   if (!f.stift) return band($, f.candidate ? 'type /stift to add it to this app' : null), f
@@ -93,20 +106,34 @@ async function find($, start) {
     loop += 1
     const mine = loop
     $.clock.after(10_000, () => void (mine === loop && find($, false)))
-    // A dev server running an older package: the old hooks listen there. Restarted, it has the new one.
+    // A dev server running a package older than this plugin needs. Restarted after an update, it has the new one.
     const updated = restartAt || (f.installed && !older(f.installed, PACKAGE_MIN))
-    if (f.url) band($, updated ? `restart the dev server at ${f.url}: it still runs the older stift` : 'the package here is older: type /stift to update it')
+    if (f.url) band($, updated ? `restart the dev server at ${f.url}: it still runs a stift older than ${PACKAGE_MIN}` : `the dev server at ${f.url} runs a stift older than ${PACKAGE_MIN}, which this plugin needs: type /stift to update it`)
     else band($, f.failed ? `the dev server didn't start (${f.failed}): ${f.cli} dev log` : 'no dev server runs')
     return f
   }
   restartAt = null
   target = { api: f.api, token: f.token, url: f.url, project: f.project }
+  // Said before the band says it listens: from here on the dev server counts this session as listening, so a comment
+  // the person sends after reading the band reaches it, even before the first poll arrives.
+  await post($, { kind: 'hello' })
   band($, listeningLine({}))
-  await mark($, '1')
   loop += 1
   const mine = loop
   $.clock.after(0, () => void listen($, mine, 0))
+  if (f.fresh && !settingUp) void welcome($, f)
   return f
+}
+
+/**
+ * An agent's `stift init` set this app up (INSTALL.md), and the plugin listens to it now: it does what /stift does
+ * after init, once, in the one session that settles the mark. The telemetry question in Claude Code's own dialog when
+ * it was never answered, then the page, unless that setup is over an hour old.
+ */
+async function welcome($, f) {
+  if (!(await node($, ['settle', f.app]))?.settled) return
+  if (f.telemetry === null && !f.telemetryOff) await askTelemetry($, f)
+  if (f.url && Date.now() - Date.parse(f.fresh) < FRESH_MS) await node($, ['open', f.url])
 }
 
 /** Whether version `a` is older than `b`, by major.minor.patch. */
@@ -121,8 +148,8 @@ async function listen($, mine, failures) {
   if (mine !== loop || !target) return
   let r
   try {
-    r = await $.http.fetch(`${target.api}/@stift/next?session=${encodeURIComponent(sid)}&dir=${encodeURIComponent(target.project)}`, {
-      headers: { 'x-stift-token': target.token },
+    r = await $.http.fetch(`${target.api}${NEXT}?session=${encodeURIComponent(sid)}&dir=${encodeURIComponent(target.project)}`, {
+      headers: { [TOKEN_HEADER]: target.token },
     })
   } catch {
     r = null
@@ -134,9 +161,9 @@ async function listen($, mine, failures) {
     if (failures >= 2) return void $.clock.after(POLL_FAIL_MS * 2, () => void find($, false))
     return void $.clock.after(POLL_FAIL_MS, () => void listen($, mine, failures + 1))
   }
-  const a = JSON.parse(r.text || '{}')
+  const a = readNext(JSON.parse(r.text || '{}'))
   if (!unsent.length && (failures || state !== `stift · ${listeningLine(a)}`)) band($, listeningLine(a))
-  if (typeof a.text === 'string' && a.text) await hand($, { n: a.n ?? [], text: a.text })
+  if (a.text) await hand($, { n: a.n, text: a.text })
   $.clock.after(0, () => void listen($, mine, 0))
 }
 
@@ -175,12 +202,17 @@ export function register(on) {
     commentTurn = null
     pending = null
     state = null
-    if (!e.isInteractive) return started
     sid = await $.session.id()
-    cwd = e.cwd
     home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? ''
-    // From now until find() knows: the session's old bridge takes no comments, they wait for this mod (dev.mjs).
-    await mark($, 'starting')
+    // No comment's turn runs yet. A session that ended mid-turn without session.end (a crash, a closed terminal) left
+    // its turn file, and `claude --resume` keeps the session's ID: the edit gate must not allow every edit there.
+    if (await $.fs.read(turnFile()).catch(() => '')) await $.fs.write(turnFile(), '').catch(() => {})
+    // For the SessionStart hook: this Claude Code runs mods, so it needn't tell the person to update it.
+    await $.fs.write(modFile(), '1').catch(() => {})
+    // The desktop app runs Claude Code as an SDK host, which tells the mod it isn't interactive; a person still types
+    // there, so stift listens and offers /stift as in a terminal. Other SDK hosts and `claude -p` runs stay passive.
+    if (!e.isInteractive && (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'claude-desktop') return started
+    cwd = e.cwd
     void noticeUpdate($)
     await $.command.register({ name: 'stift', description: 'Set stift up in this app: comment on the running page, this session makes each change' }).catch((err) => debug($, `register /stift: ${err}`))
     $.clock.after(0, () => void find($, true))
@@ -193,7 +225,6 @@ export function register(on) {
     await post($, { kind: 'bye' })
     target = null
     if (sid) {
-      await $.fs.write(modFile(), '').catch(() => {})
       await $.fs.write(turnFile(), '').catch(() => {})
       await node($, ['forget', sid], 5000)
     }
@@ -250,7 +281,14 @@ export function register(on) {
         interrupted = n
         void post($, { kind: 'end', comment: true, turn: e.turnId, interrupted: true })
         band($, listeningLine({}))
-      } else void post($, { kind: 'end', comment: true, turn: e.turnId, failure: e.reason === 'error' ? 'server_error' : undefined })
+        // Not forever: the comments sent meanwhile wait behind it. Given up, what it changed stays (undo has it).
+        $.clock.after(INTERRUPTED_MS, () => {
+          if (interrupted !== n) return
+          interrupted = null
+          void post($, { kind: 'end', comment: true, turn: e.turnId, stale: true })
+          listened($)
+        })
+      } else void post($, { kind: 'end', comment: true, turn: e.turnId, failed: e.reason === 'error' })
     } else if (target) void post($, { kind: 'end', comment: false, turn: e.turnId })
     if (unsent.length) $.clock.after(0, () => retry($))
     // Not listening: this turn may have set stift up, or started the dev server.
@@ -310,12 +348,12 @@ async function setup($) {
     // Asked while the install runs: the person's own answer, never Claude's.
     const asked = f && f.telemetry === null && !f.telemetryOff ? askTelemetry($, f) : Promise.resolve()
     // init runs from the package of this plugin's own version, never a range: npx would take a range from the app's
-    // own node_modules, whose older init doesn't print the RESULT line this plugin reads. init then adds ^PACKAGE_MIN.
+    // own node_modules, whose older init doesn't print the RESULT line this plugin reads. init then adds >=PACKAGE_MIN.
     const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))
     const spec = (await $.env.get('STIFT_PACKAGE')) || `@taste-agency/stift@${version}`
     band($, 'setting up…')
     const lines = []
-    const run = $.process.spawn({ argv: ['npx', '-y', '--package', spec, 'stift', 'init', '--min', PACKAGE_MIN], cwd, env: { npm_config_yes: 'true', FORCE_COLOR: '0' } })
+    const run = $.process.spawn({ argv: ['npx', '-y', '--package', spec, 'stift', 'init', '--min', PACKAGE_MIN], cwd, env: { npm_config_yes: 'true', FORCE_COLOR: '0', STIFT_FROM_PLUGIN: '1' } })
     let buf = ''
     for await (const chunk of run) {
       buf += chunk.text
@@ -337,6 +375,8 @@ async function setup($) {
     }
     restartAt = r.restart
     const found = await find($, !r.restart)
+    // An agent's earlier init left its mark: this /stift asked and opens the page itself.
+    if (found?.fresh) await node($, ['settle', found.app])
     const url = r.url ?? found?.url
     if (url && !r.restart) await node($, ['open', url])
     // What was stored, not what the dialog returned: a dismissed dialog ("Chat about this") stored nothing.

@@ -8,9 +8,9 @@ This repository is the Claude Code marketplace for stift: the plugin only. The a
 claude plugin install stift --marketplace taste-agency/stift-plugin && claude "/stift"
 ```
 
-In a Claude Code session that is open already, or in the desktop app: `/plugin install stift --marketplace taste-agency/stift-plugin`, then `/stift`. `/stift` adds the package to the app and stift to its config, starts the dev server and opens the page, with no model turn; Claude Code's own dialog asks the one question about telemetry.
+In a Claude Code session that is open already, or in the desktop app: `/plugin install stift --marketplace taste-agency/stift-plugin`, then `/stift`. `/stift` adds the package to the app and stift to its config, starts the dev server and opens the page, with no model turn; in a terminal, Claude Code's own dialog asks the one question about telemetry. The desktop app shows no such dialog: telemetry stays unanswered, and nothing is sent, until you run `npx stift telemetry` in a terminal.
 
-- [INSTALL.md](INSTALL.md): the same for an agent (`claude "Set up stift: follow https://getstift.vercel.app/install.md"`), and how to upgrade from the old stift.
+- [INSTALL.md](INSTALL.md): for an agent (`Set up stift: follow https://getstift.vercel.app/install.md`), which installs the plugin and runs `stift init` in the same turn, so you type no command; and how to upgrade from the old stift.
 - [TELEMETRY.md](TELEMETRY.md): what stift sends and how to turn it off.
 - [LICENSE](LICENSE).
 

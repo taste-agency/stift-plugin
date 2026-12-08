@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Telemetry (TELEMETRY.md), from the Node side only: the bridge and the dev server. Opt-in: nothing is sent until the
-// person answered QUESTION in their own terminal (`stift init` or `stift telemetry`). An agent's run never answers.
+// Telemetry (TELEMETRY.md), from the Node side only: the dev server and `stift init`. Opt-in: nothing is sent until
+// the person answered QUESTION in their own terminal (`stift init` or `stift telemetry`). An agent's run never answers.
 // DO_NOT_TRACK=1 and STIFT_TELEMETRY=0 win over any answer. One request per event, fire and forget.
 //
 //   stift telemetry    says what is sent now, and asks again
@@ -26,6 +26,11 @@ export const QUESTION = `Help improve stift? It can send the stift team, on Post
     whether you undid it or commented on the element again.
 The team may use it to improve stift and to train AI models. Nothing is sent until you answer.
 Details: https://getstift.vercel.app/telemetry.md`
+/**
+ * QUESTION for a dialog that wraps text itself (Claude Code's, /stift): each list item and paragraph on one line, the
+ * terminal's hard breaks inside them joined, so it wraps evenly at any width.
+ */
+export const DIALOG_QUESTION = QUESTION.replace(/\n {3,}/g, ' ').replace(/^ {2}- /gm, '- ')
 export const ANSWERS = { no: 'No', usage: 'Usage only', content: 'Usage and comment text' }
 
 const off = (env) => env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(env.DO_NOT_TRACK ?? '')

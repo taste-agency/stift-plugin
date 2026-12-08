@@ -5,22 +5,25 @@
 //   mod.mjs find <dir> [--start]   the project at <dir>: whether it uses stift, and where its dev server's mod
 //                                  endpoint is ({ api, token } from the marker, devserver.mjs). --start starts the dev
 //                                  server when none runs (STIFT_DEV=0 turns that off), as the SessionStart hook does.
-//                                  An older package's marker has no `api`: then the old hooks listen, and the mod not.
+//                                  A package older than 0.6 writes a marker without `api`: the mod can't listen to it.
 //                                  `installed`: the package's version in the app's node_modules (newer than the one the
 //                                  dev server runs, until it restarts). `telemetry`: the stored answer; `question` and
-//                                  `answers`: what `stift telemetry` asks, for /stift's dialog to ask the same. `autoUpdate`:
+//                                  `answers`: what `stift telemetry` asks, without its hard line breaks, for /stift's dialog.
+//                                  `fresh`: when an agent's `stift init` set the app up, until a session settles it. `autoUpdate`:
 //                                  the stift marketplace's entry in Claude Code's user settings (null without the key).
 //   mod.mjs open <url>             opens the page in the browser (not with BROWSER=none)
-//   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs, listen.mjs read them)
+//   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs and sessionstart.mjs read them)
 //   mod.mjs telemetry <level>      stores the person's answer from Claude Code's dialog: no, usage or content
+//   mod.mjs settle <app>           takes the app's `fresh` mark (find), which an agent's `stift init` left: { settled }
+//                                  is true for the one session that took it, so only that one asks and opens the page
 
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ensure, findApp, running } from './devserver.mjs'
-import { appDirs, DIR } from './shared.mjs'
-import { answer, ANSWERS, QUESTION, save } from './telemetry.mjs'
+import { appDirs, DIR, projectFile } from './shared.mjs'
+import { answer, ANSWERS, DIALOG_QUESTION, save } from './telemetry.mjs'
 
 const [cmd, arg, flag] = process.argv.slice(2)
 const out = (v) => process.stdout.write(`${JSON.stringify(v)}\n`)
@@ -46,7 +49,7 @@ function gitTop(dir) {
   }
 }
 
-const telemetry = () => ({ telemetry: answer() ?? null, question: QUESTION, answers: ANSWERS, telemetryOff: process.env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? ''), autoUpdate: autoUpdate() })
+const telemetry = () => ({ telemetry: answer() ?? null, question: DIALOG_QUESTION, answers: ANSWERS, telemetryOff: process.env.STIFT_TELEMETRY === '0' || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? ''), autoUpdate: autoUpdate() })
 
 /** The stift marketplace's `autoUpdate` in Claude Code's user settings: true or false, null without it, undefined without the entry. */
 function autoUpdate() {
@@ -56,6 +59,14 @@ function autoUpdate() {
     return entry ? (typeof entry.autoUpdate === 'boolean' ? entry.autoUpdate : null) : undefined
   } catch {
     return undefined
+  }
+}
+/** When an agent's `stift init` set the app up (cli.mjs), until a session settles it; else null. */
+const fresh = (app) => {
+  try {
+    return fs.readFileSync(projectFile(app, 'fresh'), 'utf8').trim() || null
+  } catch {
+    return null
   }
 }
 const version = (dir) => {
@@ -84,6 +95,7 @@ if (cmd === 'find') {
       token: m?.token ?? null,
       failed: r?.exited !== undefined ? `${r.pm} run dev exited with ${r.exited}` : null,
       cli: r?.cli ?? null,
+      fresh: fresh(app.dir),
       ...telemetry(),
     })
   }
@@ -101,4 +113,12 @@ if (cmd === 'find') {
   if (!(arg in ANSWERS)) process.exit(1)
   save(arg)
   out({ telemetry: arg })
+} else if (cmd === 'settle') {
+  let settled = true
+  try {
+    fs.unlinkSync(projectFile(path.resolve(arg ?? '.'), 'fresh'))
+  } catch {
+    settled = false // another session took it, or there was none
+  }
+  out({ settled })
 } else process.exit(1)

@@ -3,12 +3,13 @@
 //
 //   marker   each dev server with stift (vite.mjs, next.mjs) writes ~/.stift/<hash>.dev, { pid, url, root }, once it
 //            listens, however it was started, and takes it out when it closes. A live one means "it runs, there".
-//            Since 0.6 it also has `api` and `token`: where the plugin's mod polls for comments (dev.mjs, modRoutes),
-//            and the secret it sends. The file is the user's alone (0600), as the old bridge file is.
-//   hook     the plugin's SessionStart hook on startup and resume (`listen.mjs dev`): with no live marker for the app,
-//            it runs the app's `dev` script with the package manager its lockfile names, detached, its output in
-//            ~/.stift/<hash>.log, and tells the person (systemMessage) and Claude (additionalContext) where it runs. The
-//            server outlives the session, as a `pnpm dev` in a terminal would. STIFT_DEV=0 turns this off.
+//            It also has `api` and `token`: where the plugin's mod polls for comments (dev.mjs, modRoute), and the
+//            secret it sends (messages.mjs, Marker). The file is the user's alone (0600).
+//   start    the plugin's SessionStart hook on startup and resume (sessionstart.mjs), and the mod as its session
+//            starts (mod.mjs find --start): with no live marker for the app, it runs the app's `dev` script with the
+//            package manager its lockfile names, detached, its output in ~/.stift/<hash>.log; the hook tells the
+//            person (systemMessage) and Claude (additionalContext) where it runs. The server outlives the session, as
+//            a `pnpm dev` in a terminal would. STIFT_DEV=0 turns this off.
 //   stift dev stop, stift dev log (cli.mjs): stop a dev server the hook started; show its output.
 
 import { execFileSync, spawn } from 'node:child_process'
