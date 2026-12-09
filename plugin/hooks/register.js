@@ -11,8 +11,15 @@
 //   turn.complete   tells the dev server the turn ended, and hands over a comment Claude Code dropped (Esc). A
 //                   comment's turn the person interrupted (Esc) isn't over: in Claude Code their next message goes on
 //                   with it, so the next turn, whoever starts it, is that comment's (the edit gate, undo, the page).
+//   a cancel        ⌘Z on the page cancels a comment that isn't done: the dev server asks on the poll, and the mod
+//                   stops that comment's turn ($.turn.abort, that turn only), or, when Claude Code still holds it,
+//                   ends its turn before the model is asked anything (turn.step). Claude is told it was cancelled
+//                   ($.session.append). Never when a message the person sent may be part of that turn (prompt.submit).
 //   /stift          sets stift up in this project with code, not a model turn: `stift init` (package, config, dev
 //                   server) while Claude Code's own dialog asks the one question, telemetry. Then the page opens.
+//   /stift:hide     and /stift:show hide or show stift's UI on the app's page (mod.mjs hide, show), in code too: the
+//                   plugin's commands/hide.md and show.md give them their names, and the mod answers them before any
+//                   turn. The dev server and this session go on as before, so showing it again is instant.
 //   after an agent  an agent that follows INSTALL.md runs `stift init` itself, in the turn that installed the plugin.
 //                   The first session that then listens to the app asks the telemetry question and opens the page,
 //                   as /stift would have (welcome()).
@@ -45,13 +52,17 @@ let target = null // { api, token, url, project }
 let sid = ''
 let home = ''
 let cwd = ''
-let pending = null // the comment handed over, until its turn starts: { n: [numbers], text }
-let commentTurn = null // { turnId, n } while a comment's turn runs
+let pending = null // the comment handed over, until its turn starts: { n: [numbers], text, typed?, cancelled? }
+let commentTurn = null // { turnId, n, typed } while a comment's turn runs; `typed`: a message of the person's may be part of it
+let stopping = null // the turn a cancel stops ($.turn.abort): its end is the cancel's, not an Esc
+let skipping = null // the turn of a comment cancelled before it started: it asks the model nothing (turn.step)
+const ended = [] // the numbers of the last comments whose turn ended: a cancel of one is too late (cancel())
 let unsent = [] // comments Claude Code dropped (after Esc, a Stop stands until the person types): tried again
 let retrying = false
 let settingUp = false
 let interrupted = null // a comment's numbers whose turn the person interrupted: the next turn goes on with it
 let restartAt = null // /stift updated the package, and the dev server the person runs still has the older one
+let hidden = false // stift's UI is hidden on the page (the dev server says, messages.mjs PageState)
 
 /**
  * The band while this copy of the plugin runs without an install (mod.mjs find, `unkept`), in place of what it says
@@ -126,7 +137,7 @@ async function find($, start) {
   target = { api: f.api, token: f.token, url: f.url, project: f.project }
   // Said before the band says it listens: from here on the dev server counts this session as listening, so a comment
   // the person sends after reading the band reaches it, even before the first poll arrives.
-  await post($, { kind: 'hello' })
+  hidden = (await post($, { kind: 'hello' })).hidden === true
   band($, listeningLine({}))
   loop += 1
   const mine = loop
@@ -158,7 +169,10 @@ async function listen($, mine, failures) {
   if (mine !== loop || !target) return
   let r
   try {
-    r = await $.http.fetch(`${target.api}${NEXT}?session=${encodeURIComponent(sid)}&dir=${encodeURIComponent(target.project)}`, {
+    // `cancel=1`: this mod stops a comment's turn when the page's ⌘Z cancels it (cancel()). A Claude Code without
+    // $.turn.abort rejects the call, and the cancel is refused then. ($.turn can't be tested for: Claude Code loads no
+    // mod that reads a `$` member other than at a call.)
+    r = await $.http.fetch(`${target.api}${NEXT}?session=${encodeURIComponent(sid)}&dir=${encodeURIComponent(target.project)}&cancel=1`, {
       headers: { [TOKEN_HEADER]: target.token },
     })
   } catch {
@@ -172,13 +186,21 @@ async function listen($, mine, failures) {
     return void $.clock.after(POLL_FAIL_MS, () => void listen($, mine, failures + 1))
   }
   const a = readNext(JSON.parse(r.text || '{}'))
+  hidden = a.hidden
   if (!unsent.length && (failures || state !== `stift · ${listeningLine(a)}`)) band($, listeningLine(a))
-  if (a.text) await hand($, { n: a.n, text: a.text })
+  if (a.cancel !== undefined) void cancel($, a.cancel)
+  // Not awaited: $.prompt.submit resolves only once the comment's turn starts, and a cancel from the page may come
+  // meanwhile, on the next poll. The dev server hands nothing more until that turn ends.
+  if (a.text) void hand($, { n: a.n, text: a.text })
   $.clock.after(0, () => void listen($, mine, 0))
 }
 
 const listeningLine = (a) =>
-  a.other ? 'another session has stift' : interrupted ? `#${interrupted[0]} was interrupted: your next message goes on with it` : `listening · ${target?.url ?? ''}`.replace(/ · $/, '')
+  a.other
+    ? 'another session has stift'
+    : interrupted
+      ? `#${interrupted[0]} was interrupted: your next message goes on with it`
+      : `${hidden ? 'hidden on the page · /stift:show brings it back' : 'listening'} · ${target?.url ?? ''}`.replace(/ · $/, '')
 /** The band's line while listening, unless a comment waits. */
 const listened = ($) => !unsent.length && band($, listeningLine({}))
 
@@ -202,6 +224,56 @@ async function hand($, c) {
 function retry($) {
   retrying = false
   for (const c of unsent.splice(0)) void hand($, c)
+}
+
+/**
+ * Tells Claude that comment `n` was cancelled, so no later turn goes on with it: a note it reads with its next request,
+ * which starts no turn. `ran`: its turn had started, and stift put its files back.
+ */
+async function told($, n, ran) {
+  const text = `stift: the user cancelled comment stift #${n} from the page${ran ? ', and stift put the files back as they were before it' : ''}. It is no longer asked for: don't make or continue that change, and don't mention it.`
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch((err) => debug($, `cancel note: ${err}`))
+}
+
+/**
+ * The page cancelled comment `n` (⌘Z), and nothing of it may run on: reported to the dev server, which then takes
+ * what its turn changed back out of the files. Its turn running, it is stopped ($.turn.abort), that turn only, with its
+ * tools and subagents; handed to Claude Code but not started yet, its turn is ended as it starts (`turn.start`);
+ * dropped after Esc, it isn't tried again. Refused when a message the person sent Claude Code may be part of that turn:
+ * stopping it would stop theirs.
+ */
+async function cancel($, n) {
+  const has = (c) => !!c?.n.includes(n)
+  const answer = (a) => post($, { kind: 'cancel', n, ...a })
+  if (has(commentTurn) || has(pending)) {
+    const c = has(commentTurn) ? commentTurn : pending
+    if (c.typed) return answer({ ok: false, reason: 'typed' })
+    // Claude Code holds its prompt: its turn ends before the model is asked anything (turn.start, turn.step).
+    if (c === pending) return (pending.cancelled = true), await told($, n, false), answer({ ok: true, started: false })
+    const { turnId } = c
+    stopping = turnId
+    try {
+      await $.turn.abort({ turnId })
+    } catch (err) {
+      stopping = null
+      debug($, `cancel #${n}: ${err}`)
+      // A Claude Code from before turn.abort throws a TypeError: the same answer as an older plugin's, which says to
+      // update. (Claude Code loads a mod only where `$` is spelled $.noun.event(…), so it can't be looked up first.)
+      return answer({ ok: false, reason: err instanceof TypeError ? 'plugin' : 'refused' })
+    }
+    stopping = null
+    if (commentTurn?.turnId === turnId) commentTurn = null
+    await $.fs.write(turnFile(), '').catch(() => {})
+    await told($, n, true)
+    return answer({ ok: true, started: true })
+  }
+  const i = unsent.findIndex(has)
+  if (i >= 0) return unsent.splice(i, 1), listened($), answer({ ok: true, started: false })
+  // After Esc, the comment's turn ran and stopped; the person's next message no longer goes on with it.
+  if (interrupted?.includes(n)) return (interrupted = null), listened($), await told($, n, true), answer({ ok: true, started: true })
+  // Its turn ended, and its report may still be on its way: undo takes its change out instead.
+  if (ended.includes(n)) return answer({ ok: false, reason: 'ended' })
+  return answer({ ok: true })
 }
 
 export function register(on) {
@@ -242,6 +314,8 @@ export function register(on) {
   })
 
   on('command.run', { command: 'stift' }, async ($) => setup($))
+  on('command.run', { command: 'stift:hide' }, async ($) => hideShow($, 'hide'))
+  on('command.run', { command: 'stift:show' }, async ($) => hideShow($, 'show'))
 
   on('turn.start', async ($, e, next) => {
     const out = await next(e)
@@ -249,15 +323,24 @@ export function register(on) {
     const c = pending
     if (c && (c.n.length === 0 || e.text.includes(`stift #${c.n[0]}`))) {
       pending = null
-      await own($, e.turnId, c.n)
+      // Cancelled on the page while Claude Code held it: its turn asks the model nothing (turn.step) and ends.
+      if (c.cancelled) return (skipping = e.turnId), out
+      await own($, e.turnId, c.n, c.typed)
     } else if (interrupted) {
-      // The person's message after Esc during a comment: Claude Code goes on with the comment, so this turn is its.
+      // The person's message after Esc during a comment: Claude Code goes on with the comment, so this turn is its,
+      // and theirs too: the page can't cancel it.
       const n = interrupted
       interrupted = null
-      await own($, e.turnId, n)
+      await own($, e.turnId, n, true)
       listened($)
     } else void post($, { kind: 'turn', comment: false, turn: e.turnId, prompt: e.text.slice(0, 8000) })
     return out
+  })
+
+  // The turn of a comment cancelled before it started: no request goes to the model, and the turn ends with no answer.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined && e.turnId === skipping) return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+    return yield* next(e)
   })
 
   on('tool.call', async ($, e, next) => {
@@ -282,11 +365,17 @@ export function register(on) {
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (e.agentId !== undefined) return done
+    if (skipping === e.turnId) skipping = null
     if (commentTurn && commentTurn.turnId === e.turnId) {
       const { n } = commentTurn
       commentTurn = null
+      const finished = stopping !== e.turnId && e.reason !== 'aborted'
+      // Before any await: a cancel heard meanwhile finds it ended, so the page's ⌘Z undoes its change instead.
+      if (finished) ended.push(...n), ended.splice(0, ended.length - 20)
       await $.fs.write(turnFile(), '').catch(() => {})
-      if (e.reason === 'aborted') {
+      // Stopped by the page's cancel, which reports it (cancel()).
+      if (stopping === e.turnId) stopping = null
+      else if (e.reason === 'aborted') {
         // Esc: the comment isn't over. The person's next message goes on with it, in a turn that is the comment's.
         interrupted = n
         void post($, { kind: 'end', comment: true, turn: e.turnId, interrupted: true })
@@ -295,6 +384,7 @@ export function register(on) {
         $.clock.after(INTERRUPTED_MS, () => {
           if (interrupted !== n) return
           interrupted = null
+          ended.push(...n), ended.splice(0, ended.length - 20)
           void post($, { kind: 'end', comment: true, turn: e.turnId, stale: true })
           listened($)
         })
@@ -306,6 +396,14 @@ export function register(on) {
     return done
   })
 
+  // A message the person (or another plugin) sends while a comment waits in Claude Code or its turn runs may become
+  // part of that turn: the page's cancel then can't stop the turn without stopping theirs (cancel()). The mod's own
+  // prompts don't come through its own hook.
+  on('prompt.submit', async ($, e, next) => {
+    for (const c of [pending, commentTurn]) if (c) c.typed = true
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (!state || e.props?.hasSurvey) return next(e)
     const { Text } = $.ui.resolve(e)
@@ -313,9 +411,12 @@ export function register(on) {
   })
 }
 
-/** Makes the turn `turnId` the work on comments `n`: the edit gate allows its edits, the dev server records them. */
-async function own($, turnId, n) {
-  commentTurn = { turnId, n }
+/**
+ * Makes the turn `turnId` the work on comments `n`: the edit gate allows its edits, the dev server records them.
+ * `typed`: a message of the person's may be part of the turn.
+ */
+async function own($, turnId, n, typed = false) {
+  commentTurn = { turnId, n, typed }
   await $.fs.write(turnFile(), JSON.stringify({ dir: target.project, n })).catch(() => {})
   void post($, { kind: 'turn', comment: true, turn: turnId })
 }
@@ -346,6 +447,18 @@ async function noticeAutoUpdate($, f) {
   } catch (err) {
     debug($, `auto-update notice: ${err}`)
   }
+}
+
+/** /stift:hide and /stift:show: the switch for the app (mod.mjs), which a running dev server hears at once. A command's answer, shown to the person alone. */
+async function hideShow($, verb) {
+  cwd ||= await $.session.cwd()
+  const r = await node($, [verb, cwd])
+  if (!r) return { text: `couldn't ${verb} stift in this app`, isTextDisplayOnly: true }
+  if (r.stift === false) return { text: "stift isn't set up in this project: /stift adds it.", isTextDisplayOnly: true }
+  if (r.older) return { text: r.said, isTextDisplayOnly: true }
+  hidden = verb === 'hide'
+  if (target) listened($)
+  return { text: r.said, isTextDisplayOnly: true }
 }
 
 /** /stift: `stift init` in the project, the telemetry question beside it, then the page. A command's answer, shown to the person alone. */

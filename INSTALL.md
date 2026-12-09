@@ -27,6 +27,10 @@ stift is an alpha, free to use. It sends nothing to the stift team until the per
 
    In the Claude Code desktop app (`$CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), use its version's line, but in place of "asks you one question about telemetry" say: "The desktop app can't show stift's telemetry question, so nothing is sent until you run `npx stift telemetry` in a terminal."
 
+## Hiding stift
+
+If the person asks to hide stift on the page without removing it, don't touch the package, the config or the plugin: tell them `/stift:hide` hides it in this app and `/stift:show` brings it back, or run `npx stift hide` (or `npx stift show`) in the app's folder yourself. The choice holds through dev server restarts. For an app that should start hidden, `stift({ hidden: true })` in the Vite config or `withStift(nextConfig, { hidden: true })` in the Next.js config does it; `/stift:show` still shows it there.
+
 ## Upgrading from the old stift
 
 If the app has a `.stift/` folder, or its Vite or Next.js config imports from `./.stift/`, the old stift (with commits and Publish) is set up here. Take it out first, with the old plugin's own remove: if `~/.claude/plugins/marketplaces/stift/packages/claude-plugin/dist/stift.mjs` exists, run `node <that file> remove` from the project root (add `--dir <app>` when it asks). Otherwise tell the person to run `/stift:remove` in Claude Code before updating the plugin, and stop. Old commits and branches stay as they are.

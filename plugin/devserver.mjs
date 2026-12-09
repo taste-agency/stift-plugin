@@ -1,7 +1,8 @@
 // The app's dev server, started with Claude Code: on any day after setup, opening a session in the project brings
 // the page up too.
 //
-//   marker   each dev server with stift (vite.mjs, next.mjs) writes ~/.stift/<hash>.dev, { pid, url, root, version }, once it
+//   marker   each dev server with stift (vite.mjs, next.mjs) writes ~/.stift/<hash>.dev, { pid, url, root, version, hides }
+//            (`hides`: it hears /stift:hide and /stift:show, switchHidden), once it
 //            listens, however it was started, and takes it out when it closes. A live one means "it runs, there".
 //            It also has `api` and `token`: where the plugin's mod polls for comments (dev.mjs, modRoute), and the
 //            secret it sends (messages.mjs, Marker). The file is the user's alone (0600).
@@ -16,7 +17,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { appDirs, DIR, listsStift, PACKAGE, projectFile, real } from './shared.mjs'
+import { appDirs, appOf, DIR, listsStift, PACKAGE, projectFile, real, writeHidden } from './shared.mjs'
 
 const markerFile = (root) => projectFile(root, 'dev')
 /** The hook's own record of a start, { pid, pm }: the lock against two sessions starting one app at once, and what `stop` stops. */
@@ -50,10 +51,23 @@ export function serving(root, url, extra = {}) {
   }
   try {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, url, root: real(root), version: VERSION, ...extra }), { mode: 0o600 })
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, url, root: real(root), version: VERSION, hides: true, ...extra }), { mode: 0o600 })
     process.once('exit', gone)
   } catch {}
   return gone
+}
+
+/**
+ * /stift:hide and /stift:show, `stift hide` and `stift show`: the switch for the app at `app`, written for the app its
+ * running dev server serves, whose switch that server watches (in a monorepo it can be one below `app`). The plugin
+ * can be newer than the app's package: a running dev server whose marker lacks `hides` can't hear the switch, so
+ * nothing is written and `older` is its version. Otherwise `url`: where the dev server runs, or null.
+ */
+export async function switchHidden(app, hidden) {
+  const m = await running(app)
+  if (m && !m.hides) return { older: m.version ?? 'older' }
+  writeHidden(m ? appOf(m.root) : app, hidden)
+  return { url: m?.url ?? null }
 }
 
 /** The app in the project at `dir`: the first of its folders whose package.json lists stift (as usesStift looks), with that package.json. */

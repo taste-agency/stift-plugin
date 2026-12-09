@@ -16,6 +16,10 @@
 //   mod.mjs open <url>             opens the page in the browser (not with BROWSER=none)
 //   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs and sessionstart.mjs read them)
 //   mod.mjs telemetry <level>      stores the person's answer from Claude Code's dialog: no, usage or content
+//   mod.mjs hide <dir>, show <dir>  /stift:hide and /stift:show: hides or shows stift's UI on the page of the app at <dir>
+//                                  (devserver.mjs, switchHidden), where a running dev server hears it at once: { app, url, said },
+//                                  { app, older, said } where the dev server runs a package too old to hide, or
+//                                  { stift: false } where no app lists stift
 //   mod.mjs settle <app>           takes the app's `fresh` mark (find), which an agent's `stift init` left: { settled }
 //                                  is true for the one session that took it, so only that one asks and opens the page
 
@@ -24,8 +28,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ensure, findApp, running } from './devserver.mjs'
-import { appDirs, DIR, pluginInstalled, pluginsDir, projectFile, real } from './shared.mjs'
+import { ensure, findApp, running, switchHidden } from './devserver.mjs'
+import { appDirs, DIR, hiddenSaid, pluginInstalled, pluginsDir, projectFile, real } from './shared.mjs'
 import { answer, ANSWERS, DIALOG_QUESTION, save } from './telemetry.mjs'
 
 const [cmd, arg, flag] = process.argv.slice(2)
@@ -127,6 +131,14 @@ if (cmd === 'find') {
   if (!(arg in ANSWERS)) process.exit(1)
   save(arg)
   out({ telemetry: arg })
+} else if (cmd === 'hide' || cmd === 'show') {
+  const app = findApp(path.resolve(arg ?? '.'))
+  if (!app) out({ stift: false })
+  else {
+    const { url = null, older } = await switchHidden(app.dir, cmd === 'hide')
+    if (older) out({ app: app.dir, older, said: `The dev server runs stift ${older}, which can't ${cmd} it: /stift updates it.` })
+    else out({ app: app.dir, url, said: hiddenSaid(cmd === 'hide', url) })
+  }
 } else if (cmd === 'settle') {
   let settled = true
   try {

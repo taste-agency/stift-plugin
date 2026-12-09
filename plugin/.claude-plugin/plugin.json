@@ -1,5 +1,5 @@
 {
   "name": "stift",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Comment on your running web app in the browser; this Claude Code session makes each change. Listens only in projects whose package.json lists stift."
 }

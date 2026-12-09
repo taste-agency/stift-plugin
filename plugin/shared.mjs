@@ -76,6 +76,41 @@ export function listsStift(dir) {
 /** Whether the project at `dir` uses stift: a package.json in one of its `appDirs` lists the package. */
 export const usesStift = (dir) => appDirs(dir).some(listsStift)
 
+/** The app a dev server at `root` serves: the first folder from `root` up whose package.json lists stift (Vite's `root` can be inside it), else `root`. */
+export function appOf(root) {
+  for (let dir = real(root); ; dir = path.dirname(dir)) {
+    if (listsStift(dir)) return dir
+    if (path.dirname(dir) === dir) return real(root)
+  }
+}
+
+/**
+ * Whether stift's page UI is hidden in the app at `app` (its real path, as findApp and appOf give it), as /stift:hide
+ * and /stift:show (mod.mjs) or `stift hide` and `stift show` set it: true, false, or undefined where neither ran (or the
+ * config's `hidden` says the same since, dev.mjs hiding). The dev server watches the file.
+ */
+export const hiddenFile = (app) => projectFile(app, 'hidden')
+export function readHidden(app) {
+  try {
+    const v = JSON.parse(fs.readFileSync(hiddenFile(app), 'utf8')).hidden
+    return typeof v === 'boolean' ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+export function writeHidden(app, hidden) {
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
+  // Written whole and renamed into place, so the dev server watching it never reads half of it.
+  const tmp = `${hiddenFile(app)}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify({ hidden }), { mode: 0o600 })
+  fs.renameSync(tmp, hiddenFile(app))
+}
+/** What /stift:hide, /stift:show, `stift hide` and `stift show` answer; `url`: where the dev server runs, if it does. */
+export const hiddenSaid = (hidden, url) =>
+  hidden
+    ? `stift is hidden on ${url ?? "the app's page"}: no tab, and every key goes to the app, through dev server restarts too. /stift:show brings it back.`
+    : `stift shows on ${url ?? "the app's page"} again: press C on the page to comment.`
+
 /**
  * Written by the plugin's mod (hooks/register.js) as its session starts, and removed as it ends (mod.mjs forget):
  * proof that this Claude Code runs mods. The plugin's SessionStart hook (sessionstart.mjs) looks for it.

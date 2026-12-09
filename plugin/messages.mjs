@@ -3,7 +3,8 @@
 // nothing, so the mod, which runs inside Claude Code, can load it too.
 //
 //   page → dev server    POST /@stift/comment   PageComment, answered { n } (200) or { held: true } (202)
-//                        POST /@stift/image     PageImage (Replace image), answered as a comment is, with `file` (200)
+//                        POST /@stift/image     PageImage (Replace image), answered { applied: true, file } when written, else as a comment is, with `file`
+//                        POST /@stift/fit       PageFit (an image's zoom and position chips, sent alone), answered { applied: true } when written, else as a comment is
 //                        POST /@stift/outcome   Outcome, after a comment's turn, for telemetry; answered {}
 //                        POST /@stift/undo, /@stift/redo   no body, answered with a StepAnswer
 //                        POST /@stift/connect   no body: Connect Claude opens a session in the project (dev.mjs, connect)
@@ -28,6 +29,7 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {string} url      where the page is
  * @property {string} root     the app's folder
  * @property {string} [version] the package the dev server loaded (0.7.0 and later): `stift init` compares it with the installed one
+ * @property {boolean} [hides] it watches the app's hidden switch (/stift:hide): a dev server without it can't hide
  * @property {string} api      the origin of NEXT and SESSION: the dev server's own on Vite, stift's 127.0.0.1 server on Next.js
  * @property {string} token    TOKEN_HEADER's value
  */
@@ -72,17 +74,22 @@ export const TOKEN_HEADER = 'x-stift-token'
  */
 
 /**
- * An image picked on the page in place of one (Replace image, POST /@stift/image). The dev server saves it in the app
- * (dev.mjs, folderFor), and a comment with the file's path goes to the session as a PageComment would. The file is part
- * of that comment's change: undo removes it with the session's edits, redo writes it again (history.mjs, binary edits).
- * Answered like a comment, plus `file`, where it was saved from the dev server's root.
+ * An image picked on the page in place of one (Replace image, POST /@stift/image), sent as soon as it is picked. The
+ * dev server saves it in the app (dev.mjs, folderFor). With no `text` or files, `at` where it is written and the slot kept
+ * (`fit.keeps`), it points the element at the file itself (text.mjs, applyImageEdit), and the file and
+ * that edit are one step for undo, answered { applied: true, file }. Else a comment with the file's path goes to the
+ * session as a PageComment would, and the file is part of that comment's change: undo removes it with the session's
+ * edits, redo writes it again (history.mjs, binary edits). Answered like a comment, plus `file`, where it was saved
+ * from the dev server's root.
  * @typedef {object} PageImage
  * @property {string} type          its MIME type: image/png, jpeg, gif, webp, avif or svg+xml
  * @property {string} [name]        the picked file's name, which the saved file is named after
  * @property {string} data          its bytes, base64, at most 10 MB (dev.mjs, MAX_IMAGE)
  * @property {string} [src]         the URL of the image it replaces: the saved file goes beside that file when the app serves it from one
  * @property {string} [text]        what the person typed in the prompt, if anything
- * @property {ImageFit} [fit]       how it fits the element's slot, as the Fit row had it when it went
+ * @property {ImageFit} [fit]       the element's slot, which the picked image covers
+ * @property {ImageAt} [at]         the element that shows it, when it has a stamp of its own: where to write it
+ * @property {Record<string, string>} [styles]   CSS to write with it there (object-fit or background-size: cover), as the page shows it
  * @property {string} [page]        the page's path and query
  * @property {Target} [target]      the element whose image it replaces
  * @property {string} [id]          the comment's ID, as a PageComment's
@@ -91,19 +98,37 @@ export const TOKEN_HEADER = 'x-stift-token'
  */
 
 /**
- * How a picked image fits the slot of the one it replaces (overlay.js, the Fit row): the brief pins it as
- * `[fill · 320×180 · focus 50% 50%]` (dev.mjs, slot). Sizes in CSS pixels, as the page showed them.
+ * The slot of the image a picked one replaces (overlay.js, pickImage): the picked image covers it, centered, and the
+ * brief pins it as `[cover · 320×180]` (dev.mjs, slot). Sizes in CSS pixels, as the page showed them.
  * @typedef {object} ImageFit
- * @property {'fill'|'fit'|'ratio'} mode   Fill: cover the slot (object-fit: cover); Fit: contain; Image ratio: the
- *                                         same width, the height the new image's shape gives
- * @property {number} width                the size it ships at
+ * @property {number} width                the slot's size
  * @property {number} height
- * @property {[number, number]} focus      object-position (or background-position), in percent: 50 50, centered
  * @property {boolean} [background]        the element shows the image as its CSS background
- * @property {{ width: number, height: number, ratio?: string, fit?: string, position?: string, radius?: string }} frame
- *                                         the slot as it showed before: its size, ratio (16:9), object-fit (or
- *                                         background-size), object-position (or background-position), border-radius
- * @property {{ width: number, height: number, ratio?: string }} [image]   the picked image's own size and ratio
+ * @property {boolean} [keeps]             the element keeps its size with the new image without anything pinned
+ * @property {string} [was]                how the old image filled it: its object-fit (or background-size)
+ */
+
+/**
+ * Where an image is written (text.mjs, applyImageEdit): the element that shows it (an <img>, or a box with a background
+ * image) by its own stamp, or, without one (next/image renders the <img>), the closest stamped element around it.
+ * @typedef {object} ImageAt
+ * @property {string} src           `file:line:column` (data-stift-src)
+ * @property {string} tag           the element's tag
+ * @property {boolean} [own]        the stamp is the element's own; else it is around it, which then holds exactly one element with a `src`
+ */
+
+/**
+ * The image's zoom and position, changed with its chips (typing.js) and sent with nothing else (POST /@stift/fit):
+ * object-fit and object-position, plus transform: scale(), transform-origin and clip-path: inset() for a zoom past
+ * cover; or background-size and background-position.
+ * Written at `at` when the element's own JSX holds its styles plainly (text.mjs, applyImageEdit), one step for undo;
+ * else a comment asks the session for exactly these values.
+ * @typedef {object} PageFit
+ * @property {Record<string, string>} styles   the CSS properties and their values
+ * @property {ImageAt} [at]         as PageImage's
+ * @property {string} [page]        the page's path and query
+ * @property {Target} [target]      the element
+ * @property {string} [id]          the comment's ID, when it becomes one
  */
 
 /**
@@ -115,16 +140,30 @@ export const TOKEN_HEADER = 'x-stift-token'
  */
 
 /**
- * The answer to undo or redo (history.mjs, step). `reason`: `nothing` to step, `busy` while a session writes (dev.mjs),
+ * The answer to undo or redo (dev.mjs, followSession `step`; history.mjs, step). `reason`: `nothing` to step,
  * `changed` when something else changed the same lines since (`file` says where), `already` when the files already
- * were that way, `dropped` when the same key pressed again on a refused step took it off its stack. `comments`: the
- * IDs of the comments that made the change, when it came from a comment's turn.
+ * were that way, `dropped` when the same key pressed again on a refused step took it off its stack. A cancel the
+ * session refused: `typed` when a message the person sent Claude Code is part of the comment's turn, `unreachable`
+ * when the session working on it doesn't answer, `plugin` when its plugin or Claude Code is too old to stop a turn,
+ * `ended` when its turn ended but its change hasn't reached the stack yet, `refused` when Claude Code didn't stop it. `comments`: the IDs of the comments that made the change, or that it cancelled or sent
+ * again.
  * @typedef {object} StepAnswer
  * @property {boolean} ok
- * @property {'nothing' | 'busy' | 'changed' | 'already' | 'dropped'} [reason]
+ * @property {'nothing' | 'changed' | 'already' | 'dropped' | 'typed' | 'unreachable' | 'plugin' | 'ended' | 'refused'} [reason]
  * @property {string[]} [files]     the files' names, when it wrote
  * @property {string} [file]
  * @property {string[]} [comments]
+ * @property {Cancelled} [cancelled]  undo cancelled a comment that wasn't done (held, queued or at work), which redo sends again
+ * @property {string | null} [resent]  redo sent a cancelled comment again: its ID
+ */
+
+/**
+ * A comment ⌘Z cancelled, for the page to show again (overlay.js, drafts): as it was sent.
+ * @typedef {object} Cancelled
+ * @property {string} [id]          its PageComment `id`
+ * @property {string} text          its text as sent
+ * @property {string} [page]        the page's path and query it was sent from
+ * @property {string[]} targets     its elements' `src` stamps
  */
 
 /**
@@ -139,6 +178,9 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {true} [ended]         no session listens, and one did since the dev server started: the page says it ended
  * @property {true} [noPlugin]      no session listens, and Claude Code here hasn't installed the plugin (at user scope
  *                                  or for this folder): the page's Connect Claude installs it first (dev.mjs, connect)
+ * @property {boolean} hidden       stift's UI is hidden on the page: no tab, no outline, no keys taken (the config's
+ *                                  `hidden`, or /stift:hide; dev.mjs, hiding). The page shows nothing until it hears the
+ *                                  first state, so an app that starts hidden never shows the tab
  */
 
 /**
@@ -165,6 +207,11 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {number[]} [n]         the comments' numbers
  * @property {boolean} [wait]       nothing this time
  * @property {boolean} [other]      another session takes the comments
+ * @property {boolean} hidden       stift's UI is hidden on the page (PageState): the band says so. A switch ends the poll
+ *                                  early, so the session hears it at once
+ * @property {number} [cancel]      the page cancelled comment `cancel` (⌘Z): the mod stops its turn, or drops it before
+ *                                  its turn starts, and reports how that went with a Cancel. Asked only of a mod whose
+ *                                  poll says it can (`cancel=1` in NEXT's query).
  */
 
 /**
@@ -179,12 +226,18 @@ export const TOKEN_HEADER = 'x-stift-token'
  *   a turn ends: `interrupted` by the person (Esc: their next message goes on with it), `failed` on an error, `stale`: an
  *   interrupted comment's turn the person didn't go on with in time (register.js, INTERRUPTED_MS), over now; `last`:
  *   the end of Claude's last text, whose ▶ line says what it did with the comment
- * @typedef {Hello | Bye | Dropped | Turn | Tool | End} SessionEvent
+ * @typedef {{ kind: 'cancel', n: number, ok: boolean, started?: boolean, reason?: string }} Cancel
+ *   how the mod's cancel of comment `n` went (NextAnswer `cancel`): `ok` when nothing of it runs now; `started` whether
+ *   its turn ran (absent: the mod doesn't know of it); `reason` when it didn't: `typed`, a message the person sent
+ *   Claude Code is part of the turn, `ended`, its turn ended already (its End may still be on its way), `plugin`, this
+ *   Claude Code can't stop a turn (no turn.abort), or `refused`, Claude Code didn't stop it
+ * @typedef {Hello | Bye | Dropped | Turn | Tool | End | Cancel} SessionEvent
  */
 
 /**
- * The answer to a report: `deny` refuses a tool call that is about to run (comments.mjs, forbidden).
- * @typedef {{ deny?: string }} SessionAnswer
+ * The answer to a report: `deny` refuses a tool call that is about to run (comments.mjs, forbidden); `hidden`, in the
+ * answer to `hello`, whether stift's UI is hidden on the page (PageState).
+ * @typedef {{ deny?: string, hidden?: boolean }} SessionAnswer
  */
 
 const str = (v) => typeof v === 'string'
@@ -212,6 +265,9 @@ export function readEvent(body) {
         failed: e.failed === true,
         response: obj(e.response) ?? {},
       }
+    case 'cancel':
+      if (!Number.isInteger(e.n)) return null
+      return { kind: 'cancel', n: e.n, ok: e.ok === true, ...(typeof e.started === 'boolean' && { started: e.started }), ...(str(e.reason) && { reason: e.reason.slice(0, 40) }) }
     case 'end':
       return { kind: 'end', comment: e.comment === true, turn: str(e.turn) ? e.turn : '', interrupted: e.interrupted === true, failed: e.failed === true, stale: e.stale === true, last: str(e.last) ? e.last.slice(-4000) : '' }
   }
@@ -221,5 +277,5 @@ export function readEvent(body) {
 /** A poll's answer as the mod takes it: a NextAnswer, with `text` only when it is a prompt. */
 export function readNext(body) {
   const a = obj(body) ?? {}
-  return { version: str(a.version) ? a.version : '', ...(str(a.text) && a.text && { text: a.text, n: Array.isArray(a.n) ? a.n.filter(Number.isInteger) : [] }), wait: a.wait === true, other: a.other === true }
+  return { version: str(a.version) ? a.version : '', ...(str(a.text) && a.text && { text: a.text, n: Array.isArray(a.n) ? a.n.filter(Number.isInteger) : [] }), wait: a.wait === true, other: a.other === true, hidden: a.hidden === true, ...(Number.isInteger(a.cancel) && { cancel: a.cancel }) }
 }
