@@ -6,6 +6,7 @@
 //                        POST /@stift/image     PageImage (Replace image), answered as a comment is, with `file` (200)
 //                        POST /@stift/outcome   Outcome, after a comment's turn, for telemetry; answered {}
 //                        POST /@stift/undo, /@stift/redo   no body, answered with a StepAnswer
+//                        POST /@stift/connect   no body: Connect Claude opens a session in the project (dev.mjs, connect)
 //   dev server → page    the state, on Vite's hot-reload socket (`stift:state`) or Next.js's event stream: PageState
 //   mod → dev server     GET  /@stift/next      the long poll, answered with a NextAnswer
 //                        POST /@stift/session   a SessionEvent, answered with a SessionAnswer
@@ -56,6 +57,18 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {string} [id]          the page's ID for the comment, `c_…` (telemetry.mjs, commentId): it joins the comment's telemetry events and its undo entry
  * @property {string} [againOf]     the ID of the last comment on the same element, for telemetry
  * @property {object} [snapshot]    what the comment touches on its first element (typing.js, snapshot), for telemetry with comment text only
+ * @property {PageFile[]} [files]   files attached in the prompt, in the order of their chips: `[file 1]`, `[file 2]`… in `text`
+ */
+
+/**
+ * A file attached to a comment or to Replace image (dropped on the prompt, pasted, or chosen with its picker). The dev
+ * server saves it in the app (dev.mjs, attached) before the comment is queued or held, and the brief names where. Like
+ * a replaced image it is part of the comment's change, for undo, and it goes when the turn ends unless a file the turn
+ * changed names it or the turn ran a shell command. At most 10 per comment, each up to 10 MB and 20 MB in all (dev.mjs, MAX_FILES and MAX_ATTACHED).
+ * @typedef {object} PageFile
+ * @property {string} name          the file's name: the saved file keeps it, cleaned up, and its extension says its kind (dev.mjs, FILES)
+ * @property {string} [type]        its MIME type, for a name without a known extension (a pasted image)
+ * @property {string} data          its bytes, base64
  */
 
 /**
@@ -74,6 +87,7 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {Target} [target]      the element whose image it replaces
  * @property {string} [id]          the comment's ID, as a PageComment's
  * @property {string} [againOf]     as a PageComment's
+ * @property {PageFile[]} [files]   as a PageComment's
  */
 
 /**
@@ -122,8 +136,9 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {Edit[]} [edits]      what the running comment's turn edits, for the page's outlines (affected.js); empty between turns
  * @property {boolean} undo         there is a change to undo
  * @property {boolean} redo         there is one to redo
+ * @property {true} [ended]         no session listens, and one did since the dev server started: the page says it ended
  * @property {true} [noPlugin]      no session listens, and Claude Code here hasn't installed the plugin (at user scope
- *                                  or for this folder): the page gives the install command instead of "Open Claude Code"
+ *                                  or for this folder): the page's Connect Claude installs it first (dev.mjs, connect)
  */
 
 /**
