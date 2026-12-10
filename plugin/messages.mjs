@@ -6,6 +6,7 @@
 //                        POST /@stift/image     PageImage (Replace image), answered { applied: true, file } when written, else as a comment is, with `file`
 //                        POST /@stift/fit       PageFit (an image's zoom and position chips, sent alone), answered { applied: true } when written, else as a comment is
 //                        POST /@stift/outcome   Outcome, after a comment's turn, for telemetry; answered {}
+//                        POST /@stift/drafts    PageDrafts: the drafts kept on disk (drafts.mjs), answered { drafts: Draft[] } or {}
 //                        POST /@stift/undo, /@stift/redo   no body, answered with a StepAnswer
 //                        POST /@stift/connect   no body: Connect Claude opens a session in the project (dev.mjs, connect)
 //   dev server → page    the state, on Vite's hot-reload socket (`stift:state`) or Next.js's event stream: PageState
@@ -60,6 +61,44 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {string} [againOf]     the ID of the last comment on the same element, for telemetry
  * @property {object} [snapshot]    what the comment touches on its first element (typing.js, snapshot), for telemetry with comment text only
  * @property {PageFile[]} [files]   files attached in the prompt, in the order of their chips: `[file 1]`, `[file 2]`… in `text`
+ * @property {DraftSent} [draft]    the prompt as it was, kept on disk (drafts.mjs) for ⌘Z to bring back; not part of the comment
+ * @property {boolean} [own]        stift wrote it from an action (⌘D, Backspace; the dev server's own for an image's zoom
+ *                                  and position it can't write, and for Fix in Claude): ⌘Z takes the action back on the
+ *                                  page instead of opening it in the prompt (Cancelled `own`)
+ */
+
+/**
+ * The prompt of a comment as it went (overlay.js, keepDraft), with PageComment or PageImage `draft`.
+ * @typedef {object} DraftSent
+ * @property {{ text: string, marks: number[], chips: Record<string, string>[] }} doc   its words and chips (editor.js, save); a file's chip has `att`
+ * @property {({ src: string, i: number, path: number[] } | null)[]} locs   where its elements were (overlay.js, locate)
+ */
+
+/**
+ * The page asks for kept drafts, or changes one (dev.mjs, draftsRoute). `ids`: those; `page`: the cancelled ones sent
+ * from that page (path and query), to open again after a reload; `id`: that one left the prompt (`cancelled: false`)
+ * or was edited there (`doc`, and `files` attached since, PageFiles by their chips' `att`).
+ * @typedef {object} PageDrafts
+ * @property {string[]} [ids]
+ * @property {string} [page]
+ * @property {string} [id]
+ * @property {boolean} [cancelled]
+ * @property {DraftSent['doc']} [doc]
+ * @property {Record<string, PageFile>} [files]
+ */
+
+/**
+ * A kept draft, as the page takes it back: files and image with their bytes, base64.
+ * @typedef {object} Draft
+ * @property {string} id
+ * @property {string} page
+ * @property {string} text          what the prompt said, as Markdown
+ * @property {string[]} targets     its elements' stamps
+ * @property {DraftSent['doc'] | null} doc
+ * @property {DraftSent['locs']} locs
+ * @property {Record<string, PageFile>} files   by their chips' `att`
+ * @property {PageFile | null} image  a picked image
+ * @property {boolean} [cancelled]  ⌘Z cancelled it, and it waits in the prompt
  */
 
 /**
@@ -95,6 +134,7 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {string} [id]          the comment's ID, as a PageComment's
  * @property {string} [againOf]     as a PageComment's
  * @property {PageFile[]} [files]   as a PageComment's
+ * @property {DraftSent} [draft]    as a PageComment's
  */
 
 /**
@@ -158,12 +198,14 @@ export const TOKEN_HEADER = 'x-stift-token'
  */
 
 /**
- * A comment ⌘Z cancelled, for the page to show again (overlay.js, drafts): as it was sent.
+ * A comment ⌘Z cancelled, for the page to show again (overlay.js, drafts): as it was sent. One stift wrote from an
+ * action (`own`) isn't shown: the page takes the action back.
  * @typedef {object} Cancelled
  * @property {string} [id]          its PageComment `id`
  * @property {string} text          its text as sent
  * @property {string} [page]        the page's path and query it was sent from
  * @property {string[]} targets     its elements' `src` stamps
+ * @property {true} [own]           stift wrote it from an action (PageComment `own`)
  */
 
 /**
