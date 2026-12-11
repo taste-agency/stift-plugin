@@ -72,6 +72,8 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @typedef {object} DraftSent
  * @property {{ text: string, marks: number[], chips: Record<string, string>[] }} doc   its words and chips (editor.js, save); a file's chip has `att`
  * @property {({ src: string, i: number, path: number[] } | null)[]} locs   where its elements were (overlay.js, locate)
+ * @property {{ copies: number }} [act]   stift's own comment from ⌘D (`copies` of each element) or Backspace (0: removed),
+ *                                  which ⌘⇧Z does again on the page (StepAnswer `act`); its `doc` is null
  */
 
 /**
@@ -197,6 +199,8 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {string[]} [comments]
  * @property {Cancelled} [cancelled]  undo cancelled a comment that wasn't done (held, queued or at work), which redo sends again
  * @property {string | null} [resent]  redo sent a cancelled comment again: its ID
+ * @property {{ copies: number, locs: DraftSent['locs'] }} [act]  the one it sent again is stift's own from ⌘D or
+ *                                  Backspace (DraftSent `act`): the page that pressed ⌘⇧Z, alone, shows it done again at once
  */
 
 /**
