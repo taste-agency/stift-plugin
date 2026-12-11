@@ -77,7 +77,8 @@ export const TOKEN_HEADER = 'x-stift-token'
 /**
  * The page asks for kept drafts, or changes one (dev.mjs, draftsRoute). `ids`: those; `page`: the cancelled ones sent
  * from that page (path and query), to open again after a reload; `id`: that one left the prompt (`cancelled: false`)
- * or was edited there (`doc`, and `files` attached since, PageFiles by their chips' `att`).
+ * or was edited there (`doc`, and `files` attached since, PageFiles by their chips' `att`), and where its elements are
+ * now (`locs`, also when it moved to others).
  * @typedef {object} PageDrafts
  * @property {string[]} [ids]
  * @property {string} [page]
@@ -85,6 +86,7 @@ export const TOKEN_HEADER = 'x-stift-token'
  * @property {boolean} [cancelled]
  * @property {DraftSent['doc']} [doc]
  * @property {Record<string, PageFile>} [files]
+ * @property {DraftSent['locs']} [locs]
  */
 
 /**
