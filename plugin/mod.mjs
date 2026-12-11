@@ -14,7 +14,7 @@
 //                                  `unkept`: this plugin runs only because the project's settings turn it on, and isn't
 //                                  installed, so it won't load in the next session (unkept()).
 //   mod.mjs open <url>             opens the page in the browser (not with BROWSER=none)
-//   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs and sessionstart.mjs read them)
+//   mod.mjs forget <session>       the session ended: removes its marks (allow.mjs, brief.mjs and sessionstart.mjs read them)
 //   mod.mjs telemetry <level>      stores the person's answer from Claude Code's dialog: no, usage or content
 //   mod.mjs hide <dir>, show <dir>  /stift:hide and /stift:show: hides or shows stift's UI on the page of the app at <dir>
 //                                  (devserver.mjs, switchHidden), where a running dev server hears it at once: { app, url, said },
@@ -125,7 +125,7 @@ if (cmd === 'find') {
   execFile(c, args, { timeout: 10_000, windowsHide: true }, (e) => out({ opened: !e }))
 } else if (cmd === 'forget') {
   if (!/^[\w-]{1,100}$/.test(arg ?? '')) process.exit(1)
-  for (const f of [path.join(DIR, `turn-${arg}`), path.join(DIR, 'sessions', `mod-${arg}`)]) fs.rmSync(f, { force: true })
+  for (const f of [path.join(DIR, `turn-${arg}`), path.join(DIR, `brief-${arg}`), path.join(DIR, 'sessions', `mod-${arg}`)]) fs.rmSync(f, { force: true })
   out({ forgot: arg })
 } else if (cmd === 'telemetry') {
   if (!(arg in ANSWERS)) process.exit(1)

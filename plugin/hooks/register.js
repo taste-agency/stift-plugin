@@ -4,8 +4,13 @@
 //   session.start   finds the app (mod.mjs find, in Node), starts its dev server when none runs, and long-polls the
 //                   dev server for comments (GET /@stift/next). The dev server writes each comment's prompt text,
 //                   so the wording and the rules update with the npm package, not with this plugin.
-//   a comment       becomes a turn of its own ($.prompt.submit). While that turn runs, ~/.stift/turn-<session> says so,
-//                   and the plugin's PreToolUse hook (allow.mjs) allows its edits inside the project, no others.
+//   a comment       becomes a turn of its own ($.prompt.submit) whose prompt is its one line, `stift #n: "…"`, all the
+//                   conversation shows of it. The brief reaches Claude as that turn's context: the mod leaves it in
+//                   ~/.stift/brief-<session>, and the plugin's UserPromptSubmit hook (brief.mjs) hands it over. A session
+//                   whose command hooks predate that hook (the plugin updated while it ran, until /reload-plugins; the
+//                   mark an older mod left says so) gets the whole brief as its prompt (`hookless`). While that turn
+//                   runs, ~/.stift/turn-<session> says so, and the plugin's PreToolUse hook (allow.mjs) allows its edits
+//                   inside the project, no others.
 //   tool.call       tells the dev server what the session does (the page's tab, undo), and refuses the shell commands
 //                   the dev server refuses during a comment's turn (git writes, formatters, the dev server).
 //   turn.complete   tells the dev server the turn ended, and hands over a comment Claude Code dropped (Esc). A
@@ -19,7 +24,8 @@
 //                   server) while Claude Code's own dialog asks the one question, telemetry. Then the page opens.
 //   /stift:hide     and /stift:show hide or show stift's UI on the app's page (mod.mjs hide, show), in code too: the
 //                   plugin's commands/hide.md and show.md give them their names, and the mod answers them before any
-//                   turn. The dev server and this session go on as before, so showing it again is instant.
+//                   turn. Claude can't run them (disable-model-invocation): it ran /stift:hide for a comment that said
+//                   to remove an element from the page (docs/skills-in-the-brief.md). The dev server and this session go on as before, so showing it again is instant.
 //   after an agent  an agent that follows INSTALL.md runs `stift init` itself, in the turn that installed the plugin.
 //                   The first session that then listens to the app asks the telemetry question and opens the page,
 //                   as /stift would have (welcome()).
@@ -52,7 +58,7 @@ let target = null // { api, token, url, project }
 let sid = ''
 let home = ''
 let cwd = ''
-let pending = null // the comment handed over, until its turn starts: { n: [numbers], text, typed?, cancelled? }
+let pending = null // the comment handed over, until its turn starts: { n: [numbers], text, line?, typed?, cancelled? }
 let commentTurn = null // { turnId, n, typed } while a comment's turn runs; `typed`: a message of the person's may be part of it
 let stopping = null // the turn a cancel stops ($.turn.abort): its end is the cancel's, not an Esc
 let skipping = null // the turn of a comment cancelled before it started: it asks the model nothing (turn.step)
@@ -63,6 +69,9 @@ let settingUp = false
 let interrupted = null // a comment's numbers whose turn the person interrupted: the next turn goes on with it
 let restartAt = null // /stift updated the package, and the dev server the person runs still has the older one
 let hidden = false // stift's UI is hidden on the page (the dev server says, messages.mjs PageState)
+/** The mod's mark (modFile) in a session whose command hooks include the brief hook (brief.mjs). */
+const BRIEF_HOOK = 'brief'
+let hookless = false // this session's command hooks have no brief hook: each comment's prompt is its whole brief
 
 /**
  * The band while this copy of the plugin runs without an install (mod.mjs find, `unkept`), in place of what it says
@@ -89,6 +98,8 @@ async function node($, args, timeoutMs = 30_000) {
 }
 
 const turnFile = () => `${home}/.stift/turn-${sid}`
+/** The brief of the comment handed over, for the plugin's UserPromptSubmit hook (brief.mjs), which empties it. */
+const briefFile = () => `${home}/.stift/brief-${sid}`
 /** The mod's mark (shared.mjs, modMark): this Claude Code runs mods. The SessionStart hook looks for it. */
 const modFile = () => `${home}/.stift/sessions/mod-${sid}`
 
@@ -191,7 +202,7 @@ async function listen($, mine, failures) {
   if (a.cancel !== undefined) void cancel($, a.cancel)
   // Not awaited: $.prompt.submit resolves only once the comment's turn starts, and a cancel from the page may come
   // meanwhile, on the next poll. The dev server hands nothing more until that turn ends.
-  if (a.text) void hand($, { n: a.n, text: a.text })
+  if (a.text) void hand($, { n: a.n, text: a.text, line: a.line })
   $.clock.after(0, () => void listen($, mine, 0))
 }
 
@@ -205,13 +216,19 @@ const listeningLine = (a) =>
 const listened = ($) => !unsent.length && band($, listeningLine({}))
 
 /**
- * Hands a comment's prompt to the session as a turn of its own. Claude Code drops a plugin's prompt while the person's
- * Esc stands (until they send something): the comment is kept, the page is told why it waits, and it is tried again
- * every ten seconds and at the next turn's end; the band says what it waits for.
+ * Hands a comment to the session as a turn of its own. Its prompt is the comment's line (NextAnswer `line`), and its
+ * brief waits in the brief file for the plugin's UserPromptSubmit hook (brief.mjs), which gives it to Claude with that
+ * prompt. The prompt is the brief itself without a line (an older dev server), in a session without that hook
+ * (`hookless`), or when the file can't be written.
+ * Claude Code drops a plugin's prompt while the person's Esc stands (until they send something): the comment is kept,
+ * the page is told why it waits, and it is tried again every ten seconds and at the next turn's end; the band says what
+ * it waits for.
  */
 async function hand($, c) {
   pending = c
-  const sent = await $.prompt.submit({ text: c.text }).catch((err) => ({ drop: String(err) }))
+  const hook = !!c.line && !hookless && (await $.fs.write(briefFile(), JSON.stringify({ n: c.n[0], text: c.text })).then(() => true, () => false))
+  c.briefed = !hook // the prompt carries the brief: nothing to check as its turn starts
+  const sent = await $.prompt.submit({ text: hook ? c.line : c.text }).catch((err) => ({ drop: String(err) }))
   if (sent.drop === undefined) return void (target && listened($))
   debug($, `comment dropped: ${sent.drop}`)
   pending = null
@@ -289,8 +306,13 @@ export function register(on) {
     // No comment's turn runs yet. A session that ended mid-turn without session.end (a crash, a closed terminal) left
     // its turn file, and `claude --resume` keeps the session's ID: the edit gate must not allow every edit there.
     if (await $.fs.read(turnFile()).catch(() => '')) await $.fs.write(turnFile(), '').catch(() => {})
-    // For the SessionStart hook: this Claude Code runs mods, so it needn't tell the person to update it.
-    await $.fs.write(modFile(), '1').catch(() => {})
+    // For the SessionStart hook: this Claude Code runs mods, so it needn't tell the person to update it. The mark also
+    // says which command hooks the session started with: a plugin update reloads this mod with the same session (it
+    // starts here again) but keeps the command hooks it started with until /reload-plugins. A mark an older plugin
+    // left has no brief hook behind it: comments go with their whole brief as the prompt (hand()).
+    const mark = await $.fs.read(modFile()).catch(() => '')
+    hookless = !!mark && mark !== BRIEF_HOOK
+    if (!mark) await $.fs.write(modFile(), BRIEF_HOOK).catch(() => {})
     // The desktop app runs Claude Code as an SDK host, which tells the mod it isn't interactive; a person still types
     // there, so stift listens and offers /stift as in a terminal. Other SDK hosts and `claude -p` runs stay passive.
     if (!e.isInteractive && (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'claude-desktop') return started
@@ -318,10 +340,12 @@ export function register(on) {
   on('command.run', { command: 'stift:show' }, async ($) => hideShow($, 'show'))
 
   on('turn.start', async ($, e, next) => {
+    const main = e.agentId === undefined && !!target
+    const c = main && pending && (pending.n.length === 0 || e.text.includes(`stift #${pending.n[0]}`)) ? pending : null
+    if (c && !c.cancelled && !c.briefed) await brief($, c)
     const out = await next(e)
-    if (e.agentId !== undefined || !target) return out
-    const c = pending
-    if (c && (c.n.length === 0 || e.text.includes(`stift #${c.n[0]}`))) {
+    if (!main) return out
+    if (c && c === pending) {
       pending = null
       // Cancelled on the page while Claude Code held it: its turn asks the model nothing (turn.step) and ends.
       if (c.cancelled) return (skipping = e.turnId), out
@@ -419,6 +443,21 @@ async function own($, turnId, n, typed = false) {
   commentTurn = { turnId, n, typed }
   await $.fs.write(turnFile(), JSON.stringify({ dir: target.project, n })).catch(() => {})
   void post($, { kind: 'turn', comment: true, turn: turnId })
+}
+
+/**
+ * The comment `c` was submitted as its line alone, and its turn starts: the plugin's UserPromptSubmit hook (brief.mjs)
+ * has handed Claude the brief and emptied the brief file. A brief still there means the hook didn't run, though the
+ * mod's mark said it would (session.start): Claude then reads the brief as a message ($.session.append, which starts no
+ * turn) with this turn's next request, and the session's later comments go with their whole brief as the prompt.
+ */
+async function brief($, c) {
+  const left = await $.fs.read(briefFile()).catch(() => '')
+  if (!left) return
+  hookless = true
+  await $.fs.write(briefFile(), '').catch(() => {})
+  debug($, `#${c.n[0]}: the brief hook didn't run, so the brief goes as a message`)
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: c.text }] } }).catch((err) => debug($, `brief: ${err}`))
 }
 
 /** The plugin updated itself since the last session: said once. */

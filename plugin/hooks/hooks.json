@@ -4,6 +4,9 @@
     "SessionStart": [
       { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/sessionstart.mjs"], "timeout": 30 }] }
     ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/brief.mjs"], "timeout": 5 }] }
+    ],
     "PreToolUse": [
       { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/allow.mjs"], "timeout": 5 }] }
     ]

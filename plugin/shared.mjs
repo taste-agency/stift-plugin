@@ -73,6 +73,24 @@ export function listsStift(dir) {
   }
 }
 
+/** The package's version as the app resolves it: in its node_modules, or in a folder above up to the project's top (a workspace's hoisted one). */
+export function installedVersion(app, project) {
+  for (let dir = app; ; dir = path.dirname(dir)) {
+    let version
+    try {
+      version = JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', PACKAGE, 'package.json'), 'utf8')).version
+    } catch {}
+    if (version || dir === project || dir === path.dirname(dir)) return version
+  }
+}
+
+/** Whether version `a` is older than `b`, by major.minor.patch. */
+export function older(a, b) {
+  const [x, y] = [a, b].map((v) => (/^(\d+)\.(\d+)\.(\d+)/.exec(v ?? '') ?? []).slice(1).map(Number))
+  const i = x.findIndex((n, k) => n !== y[k])
+  return i >= 0 && x[i] < y[i]
+}
+
 /** Whether the project at `dir` uses stift: a package.json in one of its `appDirs` lists the package. */
 export const usesStift = (dir) => appDirs(dir).some(listsStift)
 

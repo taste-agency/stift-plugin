@@ -242,12 +242,17 @@ export const TOKEN_HEADER = 'x-stift-token'
  */
 
 /**
- * The answer to one long poll. With `text`, a turn's prompt: the comments `n` it is for. Without, the poll ended empty
+ * The answer to one long poll. With `text`, a turn's brief: the comments `n` it is for. Without, the poll ended empty
  * (after a while, or because a newer poll of the same session took its place) and the mod polls again; `other`: another
  * session is the newest and takes the comments.
  * @typedef {object} NextAnswer
  * @property {string} version       the package's version
- * @property {string} [text]        the prompt for the session (comments.mjs, take)
+ * @property {string} [text]        the brief for the session (comments.mjs, take)
+ * @property {string} [line]        the comment's own line, `stift #n: "…"` (comments.mjs, commentLine): the mod submits
+ *                                  it as the turn's prompt, the only text the conversation shows, and hands Claude `text`
+ *                                  as that turn's context through the plugin's UserPromptSubmit hook (brief.mjs). A mod
+ *                                  older than that hook submits `text` itself; a dev server from before `line` sends
+ *                                  none, and the mod then submits `text` too
  * @property {number[]} [n]         the comments' numbers
  * @property {boolean} [wait]       nothing this time
  * @property {boolean} [other]      another session takes the comments
@@ -318,8 +323,8 @@ export function readEvent(body) {
   return null
 }
 
-/** A poll's answer as the mod takes it: a NextAnswer, with `text` only when it is a prompt. */
+/** A poll's answer as the mod takes it: a NextAnswer, with `text` (and `line`) only when it is a brief. */
 export function readNext(body) {
   const a = obj(body) ?? {}
-  return { version: str(a.version) ? a.version : '', ...(str(a.text) && a.text && { text: a.text, n: Array.isArray(a.n) ? a.n.filter(Number.isInteger) : [] }), wait: a.wait === true, other: a.other === true, hidden: a.hidden === true, ...(Number.isInteger(a.cancel) && { cancel: a.cancel }) }
+  return { version: str(a.version) ? a.version : '', ...(str(a.text) && a.text && { text: a.text, n: Array.isArray(a.n) ? a.n.filter(Number.isInteger) : [], ...(str(a.line) && a.line && { line: a.line }) }), wait: a.wait === true, other: a.other === true, hidden: a.hidden === true, ...(Number.isInteger(a.cancel) && { cancel: a.cancel }) }
 }
