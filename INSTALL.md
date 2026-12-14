@@ -19,13 +19,17 @@ stift is an alpha, free to use. It sends nothing to the stift team until the per
    ```
 
    It adds the `@taste-agency/stift` package (or updates it to the newest version the package manager allows, never to an older one) and stift to the Vite or Next.js config, and starts the dev server. Its last line is `RESULT {json}`: `url` is the page, and `restart`, when set, is a dev server the person runs that still has an older stift. Exit 2: do what each line starting `TODO` says (a config it couldn't edit), and nothing else; pass on each line starting `LEFT`. Exit 1: say in one line what failed, and stop.
-4. **Tell the person**, in one short message: the page's URL, and the line for their Claude Code version. With `restart` set, first: "Restart your dev server at <restart>, so it loads the new stift."
+4. **Tell the person**, in one short message: "stift is running on <url>." (the address without `http://` and the last slash, such as `localhost:5174`), then the line for their Claude Code version, word for word. With `restart` set, first: "Restart your dev server on <restart> so it loads the new stift." (the address said the same way).
 
-   - 2.1.339 or later: "When this reply ends, Claude Code turns stift on here, asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."
-   - 2.1.337: "When this reply ends, Claude Code asks whether to turn on stift: choose **Turn it on**. stift then asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."
-   - Older: "Type `/reload-plugins` to turn stift on here. It then asks you one question about telemetry and opens the page. Press C on the page to comment; this conversation makes the changes."
+   - 2.1.339 or later: "When this reply ends, Claude Code turns stift on here. stift then asks you one question about telemetry and opens the page. Press C on anything on the page to leave a comment, and Claude makes the edit from this conversation."
+   - 2.1.337: "When this reply ends, Claude Code asks whether to turn stift on. Choose **Turn it on**. stift then asks you one question about telemetry and opens the page. Press C on anything on the page to leave a comment, and Claude makes the edit from this conversation."
+   - Older: "Type `/reload-plugins` to turn stift on here. stift then asks you one question about telemetry and opens the page. Press C on anything on the page to leave a comment, and Claude makes the edit from this conversation."
 
-   In the Claude Code desktop app (`$CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), use its version's line, but in place of "asks you one question about telemetry" say: "The desktop app can't show stift's telemetry question, so nothing is sent until you run `npx stift telemetry` in a terminal."
+   In the Claude Code desktop app (`$CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), use its version's line, but in place of "stift then asks you one question about telemetry and opens the page." say: "The desktop app can't show stift's telemetry question, so nothing is sent until you run `npx stift telemetry` in a terminal. stift then opens the page."
+
+## How to say it
+
+What you tell the person, a missing prerequisite or a failure too, is said the way stift speaks: like a capable friend looking over their shoulder. Plain, full sentences in American English with normal capitalization; no CLI shorthand, symbols, hype or softening. Say what happened and what they can do next, then stop. stift is "it", and Claude is the one that makes changes. Anything about their code, their data or AI training gets its own plain sentence. Short, but never so short that they're left guessing.
 
 ## Hiding stift
 

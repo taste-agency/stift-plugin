@@ -6,7 +6,7 @@
     {
       "name": "stift",
       "source": "./plugin",
-      "description": "Comment on your running web app (React on Vite or Next.js) in the browser; this session makes each change. Listens only in projects that use the stift package."
+      "description": "Comment on your running web app (React on Vite or Next.js) in the browser, and Claude makes each change from your Claude Code session. stift only listens in projects that use its package."
     }
   ]
 }

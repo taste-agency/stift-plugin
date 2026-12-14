@@ -1,33 +1,35 @@
 #!/usr/bin/env node
-// The plugin's UserPromptSubmit command hook (hooks/hooks.json): hands Claude the brief of a comment from the page as
-// context of its turn. The mod (hooks/register.js) submits only the comment's line, `stift #n: "…"`, which is all the
-// conversation shows, and just before writes the whole brief (comments.mjs take) to ~/.stift/brief-<session> as
-// { n, text }. For the prompt `stift #n: …` this hook answers with that text as additionalContext and empties the file,
-// so the mod sees at the turn's start that it ran (register.js `turn.start`). A session without a brief waiting, which
-// is every session in a project without stift, exits here before reading anything.
-
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-
-const file = (sid) => (/^[\w-]{1,100}$/.test(sid ?? '') ? path.join(os.homedir(), '.stift', `brief-${sid}`) : null)
-const brief = (sid) => {
-  try {
-    return JSON.parse(fs.readFileSync(file(sid), 'utf8') || 'null')
-  } catch {
-    return null
-  }
-}
-const env = process.env.CLAUDE_CODE_SESSION_ID
-if (env && !brief(env)) process.exit(0)
-
-let raw = ''
-for await (const chunk of process.stdin) raw += chunk
-const input = JSON.parse(raw || '{}')
-const sid = input.session_id ?? env
-const b = brief(sid)
-const n = /^stift #(\d+):/.exec(String(input.prompt ?? ''))?.[1]
-// Another prompt (the person's own) leaves the brief for the comment's.
-if (typeof b?.text !== 'string' || String(b.n) !== n) process.exit(0)
-fs.writeFileSync(file(sid), '')
-process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: b.text } }))
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+// protocol/agent.ts
+/**
+* The tag that opens a comment's part of a turn's prompt (comments.ts, take) and names it in the mod's note when it is
+* cancelled: the mod knows a turn is the comment's by finding it in the turn's text (register.ts, turn.start).
+*/
+const commentTag = (n) => `stift #${n}`;
+/** Whether `prompt` is comment `n`'s line (NextAnswer `line`), to which the brief hook (agent/claude/brief.ts) adds its brief. */
+const isCommentLine = (prompt, n) => prompt.startsWith(`${commentTag(n)}:`);
+// agent/claude/brief.ts
+const file = (sid) => /^[\w-]{1,100}$/.test(sid ?? "") ? path.join(os.homedir(), ".stift", `brief-${sid}`) : null;
+const brief = (f) => {
+	try {
+		return f ? JSON.parse(fs.readFileSync(f, "utf8") || "null") : null;
+	} catch {
+		return null;
+	}
+};
+const env = process.env.CLAUDE_CODE_SESSION_ID;
+if (env && !brief(file(env))) process.exit(0);
+let raw = "";
+for await (const chunk of process.stdin) raw += chunk;
+const input = JSON.parse(raw || "{}");
+const f = file(input.session_id ?? env);
+const b = brief(f);
+if (!f || typeof b?.text !== "string" || typeof b.n !== "number" || !isCommentLine(String(input.prompt ?? ""), b.n)) process.exit(0);
+fs.writeFileSync(f, "");
+process.stdout.write(JSON.stringify({ hookSpecificOutput: {
+	hookEventName: "UserPromptSubmit",
+	additionalContext: b.text
+} }));
+export {};
