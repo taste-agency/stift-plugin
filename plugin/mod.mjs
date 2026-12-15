@@ -321,18 +321,19 @@ const settings = () => {
 };
 /** The stored answer: 'no', 'usage' or 'content'; undefined before one. */
 const answer = () => settings().level in ANSWERS ? settings().level : void 0;
-/** Stores the answer; an ID is made only with a yes, and a No drops it. */
+const write = (s) => (fs.mkdirSync(DIR, {
+	recursive: true,
+	mode: 448
+}), fs.writeFileSync(SETTINGS, JSON.stringify(s), { mode: 384 }));
+/** Stores the answer, and keeps the team's mark; an ID is made only with a yes, and a No drops it. */
 function save(level) {
-	fs.mkdirSync(DIR, {
-		recursive: true,
-		mode: 448
-	});
-	const id = level === "no" ? void 0 : settings().id ?? `i_${crypto.randomUUID()}`;
-	fs.writeFileSync(SETTINGS, JSON.stringify({
+	const { id = `i_${crypto.randomUUID()}`, internal } = settings();
+	write({
 		level,
-		id,
-		answered: (/* @__PURE__ */ new Date()).toISOString()
-	}), { mode: 384 });
+		id: level === "no" ? void 0 : id,
+		answered: (/* @__PURE__ */ new Date()).toISOString(),
+		...internal ? { internal } : {}
+	});
 }
 // agent/claude/mod.ts
 const [cmd, arg, flag] = process.argv.slice(2);
