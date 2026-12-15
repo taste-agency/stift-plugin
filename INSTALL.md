@@ -2,9 +2,9 @@
 
 You are a coding agent in the person's project. stift lets them comment on their running web app in the browser; the Claude Code session open in the project makes each change, and any of them can be undone. You set it up in this one turn with two commands, so the person types nothing: the Claude Code plugin, then stift's own setup from its npm package, which edits the app in code. Don't edit configs or settings yourself beyond what step 3 leaves you, don't start anything else, and don't commit anything.
 
-stift is an alpha, free to use. It sends nothing to the stift team until the person answers one question, which the plugin asks in Claude Code's own dialog once it runs: https://getstift.vercel.app/telemetry.md says what each answer sends. Don't ask it yourself, and never answer it for them.
+stift is an alpha, free to use. It sends nothing to the stift team until the person answers one Yes-or-No question, which the plugin asks in Claude Code's own dialog once it runs: https://getstift.vercel.app/telemetry.md says what a Yes sends. Don't ask it yourself, and never answer it for them.
 
-1. **Check the prerequisites.** Claude Code 2.1.287 or later (`claude --version`; `claude update` updates it), Node.js 22 or later (`node --version`), and a React app on Vite 6 or later or Next.js 15 or later: a `vite.config.*` or `next.config.*` next to a `package.json` that lists `react`, at the root or in a subfolder. If one is missing, say which in one line, how to get it, and stop. Note the Claude Code version for step 4.
+1. **Check the prerequisites.** Claude Code 2.1.287 or later (`claude --version`; `claude update` updates it), Node.js 22 or later (`node --version`), and a React app on Vite 6 or later (electron-vite too) or Next.js 15 or later: a `vite.config.*` or `electron.vite.config.*` with React's Vite plugin, or a `next.config.*`, next to a `package.json` that lists `react`, at the root or in a subfolder. If one is missing, say which in one line, how to get it, and stop. Note the Claude Code version for step 4.
 2. **Install the plugin**, in the project's folder:
 
    ```sh
@@ -17,6 +17,8 @@ stift is an alpha, free to use. It sends nothing to the stift team until the per
    ```sh
    npx -y --package @taste-agency/stift@latest stift init
    ```
+
+   In a pnpm project (a `pnpm-lock.yaml`, or `packageManager` names pnpm), run `pnpm --package=@taste-agency/stift@latest dlx stift init` instead: npx refuses to run in a folder whose `package.json` pins another Node.js version through `devEngines` (EBADDEVENGINES), and pnpm doesn't.
 
    It adds the `@taste-agency/stift` package (or updates it to the newest version the package manager allows, never to an older one) and stift to the Vite or Next.js config, and starts the dev server. Its last line is `RESULT {json}`: `url` is the page, and `restart`, when set, is a dev server the person runs that still has an older stift. Exit 2: do what each line starting `TODO` says (a config it couldn't edit), and nothing else; pass on each line starting `LEFT`. Exit 1: say in one line what failed, and stop.
 4. **Tell the person**, in one short message: "stift is running on <url>." (the address without `http://` and the last slash, such as `localhost:5174`), then the line for their Claude Code version, word for word. With `restart` set, first: "Restart your dev server on <restart> so it loads the new stift." (the address said the same way).

@@ -12,6 +12,11 @@ const nextPath = (q) => `${NEXT}?session=${encodeURIComponent(q.session)}&dir=${
 * cancelled: the mod knows a turn is the comment's by finding it in the turn's text (register.ts, turn.start).
 */
 const commentTag = (n) => `stift #${n}`;
+/**
+* The prompt the mod submits for a comment: its line (NextAnswer `line`) after the pencil that stands in for stift
+* (docs/voice.md), since Claude Code shows a plugin's prompt after its own ❯ like the person's.
+*/
+const commentPrompt = (line) => `✏️ ${line}`;
 const str = (v) => typeof v === "string";
 const obj = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : void 0;
 /** A poll's answer as the mod takes it: a NextAnswer, with `text` (and `line`) only when it is a brief. */
@@ -250,7 +255,7 @@ async function hand($, c) {
 		text: c.text
 	})).then(() => true, () => false);
 	c.briefed = !hook;
-	const sent = await $.prompt.submit({ text: hook && c.line ? c.line : c.text }).catch((err) => ({ drop: String(err) }));
+	const sent = await $.prompt.submit({ text: hook && c.line ? commentPrompt(c.line) : c.text }).catch((err) => ({ drop: String(err) }));
 	if (sent.drop === void 0) return void (target && listened($));
 	debug($, `comment dropped: ${sent.drop}`);
 	pending = null;
@@ -662,7 +667,7 @@ async function setup($, e) {
 		const url = r.url ?? found?.url;
 		if (url && !r.restart) await node($, ["open", url]);
 		const now = found ?? f;
-		const tele = !now || now.telemetryOff ? null : now.telemetry === null ? "You didn't answer the telemetry question, so nothing is sent. Run `npx stift telemetry` in a terminal to answer it." : `${SENDS[now.telemetry] ?? ""} Run \`npx stift telemetry\` to change that.`;
+		const tele = !now || now.telemetryOff ? null : now.telemetry === null ? "You didn't answer the telemetry question here, so nothing is sent. Run `npx stift telemetry` in a terminal to answer it." : `${SENDS[now.telemetry] ?? ""} Run \`npx stift telemetry\` to change that.`;
 		const head = r.restart ? `Restart your dev server on ${host(r.restart)} so it loads the new stift. Until then, comments still reach this session, and stift notices the restart by itself.` : url ? `✏️ is running on ${host(url)}. Press C on anything on the page to leave a comment, and Claude makes the edit from here.` : "stift is set up. Start your dev server as usual, and stift shows on its page.";
 		const text = [...surface === "terminal" && (e?.presentation?.columns ?? 0) >= 40 ? [
 			"",
@@ -689,9 +694,9 @@ async function setup($, e) {
 }
 /** What is sent now, in a sentence: as telemetry.ts SENDS says it (a mod can't import a file that imports Node). */
 const SENDS = {
-	no: "You answered No, so nothing is sent.",
+	no: "You answered No, so nothing is sent from this project.",
 	usage: "stift sends its team usage counts.",
-	content: "stift sends its team usage counts and your comments, which can include code."
+	content: "stift sends its team usage data and your comments."
 };
 /** `stift init`'s RESULT line: { url, restart, notes, todo }, or null when it printed none. */
 function result(lines) {
@@ -717,6 +722,10 @@ async function askTelemetry($, f) {
 		header: "stift"
 	}).catch(() => null);
 	const level = Object.keys(f.answers).find((k) => f.answers[k] === picked);
-	if (level) await node($, ["telemetry", level]);
+	if (level) await node($, [
+		"telemetry",
+		level,
+		f.project
+	]);
 }
 export { PACKAGE_MIN, register };

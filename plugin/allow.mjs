@@ -136,7 +136,7 @@ function writeHidden(app, hidden) {
 var DIR, VERSION, real$1, pluginsDir, projectFile, PACKAGE, appDirs, usesStift, hiddenFile, host, hiddenSaid, modMark;
 var init_shared = __esmMin((() => {
 	DIR = path.join(os.homedir(), ".stift");
-	VERSION = "0.8.3";
+	VERSION = "0.8.4";
 	real$1 = (dir) => {
 		try {
 			return fs.realpathSync.native(dir);

@@ -8,8 +8,13 @@ import path from "node:path";
 * cancelled: the mod knows a turn is the comment's by finding it in the turn's text (register.ts, turn.start).
 */
 const commentTag = (n) => `stift #${n}`;
-/** Whether `prompt` is comment `n`'s line (NextAnswer `line`), to which the brief hook (agent/claude/brief.ts) adds its brief. */
-const isCommentLine = (prompt, n) => prompt.startsWith(`${commentTag(n)}:`);
+/**
+* The prompt the mod submits for a comment: its line (NextAnswer `line`) after the pencil that stands in for stift
+* (docs/voice.md), since Claude Code shows a plugin's prompt after its own ❯ like the person's.
+*/
+const commentPrompt = (line) => `✏️ ${line}`;
+/** Whether `prompt` is comment `n`'s, to which the brief hook (agent/claude/brief.ts) adds its brief. */
+const isCommentLine = (prompt, n) => prompt.startsWith(commentPrompt(`${commentTag(n)}:`));
 // agent/claude/brief.ts
 const file = (sid) => /^[\w-]{1,100}$/.test(sid ?? "") ? path.join(os.homedir(), ".stift", `brief-${sid}`) : null;
 const brief = (f) => {

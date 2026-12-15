@@ -300,17 +300,16 @@ async function ensure(project, { wait = 1e4, start = process.env.STIFT_DEV !== "
 }
 // shared/telemetry.ts
 const SETTINGS = path.join(DIR, "telemetry.json");
-/**
-* QUESTION for a dialog that wraps text itself (Claude Code's, /stift), as setup asks it: FIRST, then the question as one
-* paragraph, and the details on a line of their own.
-*/
-const DIALOG_QUESTION = `One question first. ${`Can stift send its team some data? It shows them how stift gets used and what to prioritize next.
-It may also be used to train AI models. Nothing is sent until you pick.
-Details: https://getstift.vercel.app/telemetry.md`.replace(/\n(?!Details)/g, " ")}`;
+/** QUESTION for a dialog that wraps text itself (Claude Code's, /stift), as setup asks it: FIRST, then the question as one paragraph. */
+const DIALOG_QUESTION = `One question first. ${`Can stift send its team data from your machine? It shows them how stift gets used and what to fix next.
+Your comments are included, and the team may use them to train stift's own models. stift takes out emails, keys and
+similar details before anything leaves your machine, and it never sends your files. A Yes counts for every project,
+a No only for this one. Type stift telemetry to change your answer: a No there stops sending from every project.
+Read the details at stift.ink/privacy.`.replace(/\n/g, " ")}`;
+/** The answers, Yes first: a Yes is `content`, a No is `no`. */
 const ANSWERS = {
-	no: "No",
-	usage: "Usage counts",
-	content: "Usage counts and your comments (can include code)"
+	content: "Yes",
+	no: "No"
 };
 const settings = () => {
 	try {
@@ -319,20 +318,65 @@ const settings = () => {
 		return {};
 	}
 };
-/** The stored answer: 'no', 'usage' or 'content'; undefined before one. */
-const answer = () => settings().level in ANSWERS ? settings().level : void 0;
+/** The key `declined` keeps a project's No under: a hash of its git top folder (or of `dir` outside git), so the file names no project. */
+function projectKey(dir) {
+	let top = real(dir);
+	for (let d = top;; d = path.dirname(d)) {
+		if (fs.existsSync(path.join(d, ".git"))) {
+			top = d;
+			break;
+		}
+		if (d === path.dirname(d)) break;
+	}
+	return crypto.createHash("sha256").update(process.platform === "win32" ? top.toLowerCase() : top).digest("hex");
+}
+/** The answer for the project at `dir`: its own No, else the answer for every project; undefined before one. */
+function answer(dir = process.cwd(), s = settings()) {
+	if (s.declined?.[projectKey(dir)]) return "no";
+	const l = s.level;
+	return l === "no" || l === "usage" || l === "content" ? l : void 0;
+}
 const write = (s) => (fs.mkdirSync(DIR, {
 	recursive: true,
 	mode: 448
 }), fs.writeFileSync(SETTINGS, JSON.stringify(s), { mode: 384 }));
-/** Stores the answer, and keeps the team's mark; an ID is made only with a yes, and a No drops it. */
-function save(level) {
-	const { id = `i_${crypto.randomUUID()}`, internal } = settings();
-	write({
+/**
+* Stores an answer given in the project at `dir`. A Yes counts for every project, and makes the ID; a No only for
+* that project, so the next project asks again. A No while a Yes counts everywhere withdraws it everywhere, as taking
+* consent back must be as easy as giving it (Art. 7(3) GDPR): setup never asks then, so only `stift telemetry` does
+* this. The ID stays, for a deletion request, and the team's mark too.
+*/
+function save(level, dir = process.cwd()) {
+	const s = settings();
+	const now = (/* @__PURE__ */ new Date()).toISOString();
+	const keep = {
+		id: s.id,
+		...s.internal ? { internal: s.internal } : {}
+	};
+	if (level === "no" && (s.level === "usage" || s.level === "content")) return write({
+		level: "no",
+		answered: now,
+		consent_version: 3,
+		...keep
+	});
+	const key = projectKey(dir);
+	const { [key]: _, ...declined } = s.declined ?? {};
+	if (level === "no") declined[key] = now;
+	const yes = level !== "no" ? {
 		level,
-		id: level === "no" ? void 0 : id,
-		answered: (/* @__PURE__ */ new Date()).toISOString(),
-		...internal ? { internal } : {}
+		id: s.id ?? `i_${crypto.randomUUID()}`,
+		answered: now,
+		consent_version: 3
+	} : {
+		level: s.level,
+		id: s.id,
+		answered: s.answered,
+		consent_version: s.consent_version
+	};
+	write({
+		...keep,
+		...yes,
+		...Object.keys(declined).length ? { declined } : {}
 	});
 }
 // agent/claude/mod.ts
@@ -368,8 +412,8 @@ function gitTop(dir) {
 		return null;
 	}
 }
-const telemetry = () => ({
-	telemetry: answer() ?? null,
+const telemetry = (dir) => ({
+	telemetry: answer(dir) ?? null,
 	question: DIALOG_QUESTION,
 	answers: ANSWERS,
 	telemetryOff: process.env.STIFT_TELEMETRY === "0" || /^(1|true|yes)$/i.test(process.env.DO_NOT_TRACK ?? ""),
@@ -418,7 +462,7 @@ if (cmd === "find") {
 		candidate: candidate(dir),
 		outside: outside(dir),
 		project,
-		...telemetry()
+		...telemetry(dir)
 	});
 	else {
 		const r = flag === "--start" ? await ensure(dir, { wait: 2e4 }) : { marker: await running(app.dir) };
@@ -436,7 +480,7 @@ if (cmd === "find") {
 			cli: r?.cli ?? null,
 			fresh: fresh(app.dir),
 			unkept: unkept(project),
-			...telemetry()
+			...telemetry(dir)
 		});
 	}
 } else if (cmd === "open") {
@@ -458,7 +502,7 @@ if (cmd === "find") {
 	out({ forgot: arg });
 } else if (cmd === "telemetry") {
 	if (!(arg in ANSWERS)) process.exit(1);
-	save(arg);
+	save(arg, path.resolve(flag ?? "."));
 	out({ telemetry: arg });
 } else if (cmd === "hide" || cmd === "show") {
 	const app = findApp(path.resolve(arg ?? "."));

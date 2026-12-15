@@ -9,6 +9,9 @@
     ],
     "PreToolUse": [
       { "matcher": "Edit|MultiEdit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/allow.mjs"], "timeout": 5 }] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/permission.mjs"], "timeout": 5, "async": true }] }
     ]
   }
 }
