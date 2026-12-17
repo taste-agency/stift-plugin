@@ -29,9 +29,23 @@ stift is an alpha, free to use. It sends nothing to the stift team until the per
 
    In the Claude Code desktop app (`$CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), use its version's line, but in place of "stift then asks you one question about telemetry and opens the page." say: "The desktop app can't show stift's telemetry question, so nothing is sent until you run `npx stift telemetry` in a terminal. stift then opens the page."
 
+## In Codex
+
+If you are Codex and not Claude Code, step 2 doesn't apply: stift runs Codex itself, beside a bridge that hears the page's comments, so the person starts Codex through stift. Check that Node.js is 22 or later (`node --version`) and Codex CLI 0.178 or later (`codex --version`), then run step 3 as it stands. If it fails, say in one line what failed and stop. Otherwise tell the person, in one short message: "stift is running on <url>. Quit Codex, then start it again in this folder with `npx stift codex`. stift then asks you one question about telemetry and opens Codex with it. Press C on anything on the page to leave a comment, and Codex makes the edit from that session." What works in Codex, and what doesn't: https://github.com/taste-agency/stift-mini/blob/main/docs/codex.md.
+
+## In Pi
+
+If you are Pi (pi.dev) and not Claude Code, the steps above don't apply: stift sets itself up from inside Pi, with the person there, so its one question is theirs to answer. Check that Node.js is 22 or later (`node --version`), then install stift in Pi for the person:
+
+```sh
+pi install npm:@taste-agency/stift
+```
+
+If it fails, say in one line what failed and stop. Otherwise tell the person, in one short message: "Type /reload, then /stift. stift then asks you one question about telemetry, sets itself up in your app and opens the page. Press C on anything on the page to leave a comment, and Pi makes the edit from this conversation." Don't run `stift init` yourself, and never answer the telemetry question for them.
+
 ## How to say it
 
-What you tell the person, a missing prerequisite or a failure too, is said the way stift speaks: like a capable friend looking over their shoulder. Plain, full sentences in American English with normal capitalization; no CLI shorthand, symbols, hype or softening. Say what happened and what they can do next, then stop. stift is "it", and Claude is the one that makes changes. Anything about their code, their data or AI training gets its own plain sentence. Short, but never so short that they're left guessing.
+What you tell the person, a missing prerequisite or a failure too, is said the way stift speaks: like a capable friend looking over their shoulder. Plain, full sentences in American English with normal capitalization; no CLI shorthand, symbols, hype or softening. Say what happened and what they can do next, then stop. stift is "it", and the agent (Claude, or Pi) is the one that makes changes. Anything about their code, their data or AI training gets its own plain sentence. Short, but never so short that they're left guessing.
 
 ## Hiding stift
 

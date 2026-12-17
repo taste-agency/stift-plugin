@@ -5,8 +5,13 @@ const NEXT = "/@stift/next";
 const SESSION = "/@stift/session";
 /** The header that carries the marker's token. */
 const TOKEN_HEADER = "x-stift-token";
+/**
+* What a mod tells its agent when the page cancels comment `n`, so the agent drops it. `ran`: its turn had started,
+* and stift put its files back.
+*/
+const cancelNote = (n, ran) => `stift: the user canceled comment ${commentTag(n)} from the page${ran ? ", and stift put the files back as they were before it" : ""}. It is no longer asked for: don't make or continue that change, and don't mention it.`;
 /** NEXT with its query, as the mod polls it. */
-const nextPath = (q) => `${NEXT}?session=${encodeURIComponent(q.session)}&dir=${encodeURIComponent(q.dir)}${q.cancel ? "&cancel=1" : ""}`;
+const nextPath = (q) => `${NEXT}?session=${encodeURIComponent(q.session)}&dir=${encodeURIComponent(q.dir)}${q.cancel ? "&cancel=1" : ""}${q.agent ? `&agent=${encodeURIComponent(q.agent)}` : ""}`;
 /**
 * The tag that opens a comment's part of a turn's prompt (comments.ts, take) and names it in the mod's note when it is
 * cancelled: the mod knows a turn is the comment's by finding it in the turn's text (register.ts, turn.start).
@@ -181,7 +186,10 @@ async function find($, start) {
 		url: f.url,
 		project: f.project
 	};
-	hidden = (await post($, { kind: "hello" })).hidden === true;
+	hidden = (await post($, {
+		kind: "hello",
+		agent: "claude-code"
+	})).hidden === true;
 	band($, listeningLine({}));
 	loop += 1;
 	const mine = loop;
@@ -213,7 +221,8 @@ async function listen($, mine, failures) {
 		r = await $.http.fetch(`${target.api}${nextPath({
 			session: sid,
 			dir: target.project,
-			cancel: true
+			cancel: true,
+			agent: "claude-code"
 		})}`, { headers: { [TOKEN_HEADER]: target.token } });
 	} catch {
 		r = null;
@@ -273,7 +282,7 @@ function retry($) {
 * which starts no turn. `ran`: its turn had started, and stift put its files back.
 */
 async function told($, n, ran) {
-	const text = `stift: the user canceled comment ${commentTag(n)} from the page${ran ? ", and stift put the files back as they were before it" : ""}. It is no longer asked for: don't make or continue that change, and don't mention it.`;
+	const text = cancelNote(n, ran);
 	await $.session.append({ message: {
 		type: "user",
 		content: [{
