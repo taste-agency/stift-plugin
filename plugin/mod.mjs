@@ -8,6 +8,8 @@ import net from "node:net";
 import crypto from "node:crypto";
 // shared/shared.ts
 const DIR = path.join(os.homedir(), ".stift");
+/** The package's version. */
+const VERSION = "0.8.8";
 /** The folder's real path as Vite finds it: native, so Windows short names (RUNNER~1) are expanded. */
 const real = (dir) => {
 	try {
@@ -298,6 +300,32 @@ async function ensure(project, { wait = 1e4, start = process.env.STIFT_DEV !== "
 	}
 	return base;
 }
+// protocol/agent.ts
+/**
+* The coding agents a mod can run in, by the ID it gives in its hello and its polls (Hello `agent`, NextQuery `agent`).
+* `name`: the agent, as the page names where the person acts ("Claude Code isn't open in this project"); `model`: who
+* does the work, as the page says what happens ("Claude is reading your comment"); `command`: what starts it in a
+* terminal, in the project.
+*/
+const AGENTS = {
+	"claude-code": {
+		name: "Claude Code",
+		model: "Claude",
+		command: "claude"
+	},
+	codex: {
+		name: "Codex",
+		model: "Codex",
+		command: "npx --no-install stift codex"
+	},
+	pi: {
+		name: "Pi",
+		model: "Pi",
+		command: "pi"
+	}
+};
+/** An agent's ID as a report or a query gives it: one of AGENTS, else DEFAULT_AGENT. */
+const isAgent = (v) => typeof v === "string" && Object.hasOwn(AGENTS, v);
 // shared/telemetry.ts
 const SETTINGS = path.join(DIR, "telemetry.json");
 /** QUESTION for a dialog that wraps text itself (Claude Code's, /stift), as setup asks it: FIRST, then the question as one paragraph. */
@@ -311,6 +339,14 @@ const ANSWERS = {
 	content: "Yes",
 	no: "No"
 };
+const off = (env) => env.STIFT_TELEMETRY === "0" || /^(1|true|yes)$/i.test(env.DO_NOT_TRACK ?? "");
+/** The agent that drives this run instead of a person, if any (as stift's agentRun). */
+function agentRun(env = process.env) {
+	if (env.AMP_CURRENT_THREAD_ID || env.AGENT === "amp" || env.AI_AGENT === "amp") return "amp";
+	if (env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk-")) return "claude-code-sdk";
+	if (env.CLAUDE_CODE_ENTRYPOINT === "claude-code-github-action") return "claude-code-github-action";
+	if (/^(1|true)$/i.test(env.CI ?? "")) return "ci";
+}
 const settings = () => {
 	try {
 		return JSON.parse(fs.readFileSync(SETTINGS, "utf8")) ?? {};
@@ -345,9 +381,13 @@ const write = (s) => (fs.mkdirSync(DIR, {
 * that project, so the next project asks again. A No while a Yes counts everywhere withdraws it everywhere, as taking
 * consent back must be as easy as giving it (Art. 7(3) GDPR): setup never asks then, so only `stift telemetry` does
 * this. The ID stays, for a deletion request, and the team's mark too.
+*
+* `via`: where the person answered (`init`, `telemetry`, `codex`, `claude-code`, `pi`). A Yes given there is the first
+* thing sent, as consent_answered, with the answer it replaced: resolves once that went, or after a moment.
 */
-function save(level, dir = process.cwd()) {
+function save(level, dir = process.cwd(), via, env = process.env) {
 	const s = settings();
+	const before = answer(dir, s) ?? "none";
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const keep = {
 		id: s.id,
@@ -358,7 +398,7 @@ function save(level, dir = process.cwd()) {
 		answered: now,
 		consent_version: 3,
 		...keep
-	});
+	}), Promise.resolve();
 	const key = projectKey(dir);
 	const { [key]: _, ...declined } = s.declined ?? {};
 	if (level === "no") declined[key] = now;
@@ -378,7 +418,221 @@ function save(level, dir = process.cwd()) {
 		...yes,
 		...Object.keys(declined).length ? { declined } : {}
 	});
+	if (level === "no" || !via) return Promise.resolve();
+	const t = new Telemetry({ side: "consent" }, env, {}, dir, () => isAgent(via) ? via : void 0);
+	t.capture("consent_answered", { props: {
+		via,
+		before
+	} });
+	return t.flush();
 }
+/**
+* Events PostHog didn't take (offline, an error, the dev server stopped mid-send), one JSON body per line, sent again
+* by the next process that sends, at most QUEUE_MAX. Each keeps its uuid and timestamp, so PostHog counts it once.
+*/
+const QUEUE = path.join(DIR, "telemetry-queue.jsonl");
+const QUEUE_MAX = 500;
+/** Whether this process has sent the queue again yet: once is enough. */
+let retried = false;
+/** stift's PostHog project (EU). A project key can only send events. */
+const KEY = "phc_ApYdHArGcicYsYs9HcYtvqvNhcDmuxZAYNvxisSvrrng";
+/** A source checkout: it has the release script, which neither the npm package nor the plugin ships (beside this folder, or beside dist/). */
+const CHECKOUT = fs.existsSync(fileURLToPath(new URL("../../release/release.mjs", import.meta.url)));
+const SECRETS = [
+	/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+	/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
+	/\b(?:ghp|gho|ghu|ghs|ghr|github_pat|glpat|xox[abprs]|npm|phc|phx)_[A-Za-z0-9_-]{10,}/g,
+	/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+	/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{4,}/g,
+	/\b[A-Fa-f0-9]{40,}\b/g,
+	/\b(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[a-z])(?=[A-Za-z0-9+_-]*[A-Z])[A-Za-z0-9+_-]{40,}={0,2}/g
+];
+/** Removes what looks like a secret, emails, URLs and home paths, and cuts long text (stift's scrub). */
+function scrub(text, max = 4e3) {
+	const home = os.homedir();
+	let t = (home.length > 1 ? text.split(home).join("~") : text).replace(/(?:\/Users|\/home|[A-Z]:\\Users)[\\/][^\\/\s'":]+/g, "~");
+	for (const re of SECRETS) t = t.replace(re, "[secret]");
+	t = t.replace(/((?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|auth)[\w-]*["']?\s*[:=]\s*["'`]?)[^\s"'`,;)]{6,}/gi, "$1[secret]");
+	t = t.replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, "$1 [secret]");
+	t = t.replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "[email]").replace(/\b(?:https?|wss?|ftp):\/\/[^\s"'`<>)]+/gi, "[url]");
+	return t.length > max ? `${t.slice(0, max)}… [cut ${t.length - max} chars]` : t;
+}
+/** `v` with every string in it scrubbed, however deep: content's nested values, such as a pinned value, are typed by the person too. */
+const scrubbed = (v) => typeof v === "string" ? scrub(v) : Array.isArray(v) ? v.map(scrubbed) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubbed(x)])) : v;
+/**
+* Who sends an event: `test` for a run no person drives (an agent, CI) or one with its own PostHog key, as tests have;
+* `internal` for the stift team, a person in a source checkout or on a machine marked with `stift telemetry --internal`;
+* `external` for anyone else.
+*/
+function audience(env, s, checkout = CHECKOUT) {
+	if (agentRun(env) || env.STIFT_POSTHOG_KEY) return "test";
+	return checkout || s.internal === true ? "internal" : "external";
+}
+var Telemetry = class {
+	/**
+	* `base`: properties every event of this process carries, such as which side sends it. `counts`: what was sent since
+	* the last session_end, shared with the dev server's other sender so session_end counts both. `project`: the folder
+	* whose answer decides, as a No holds for one project only. `codingAgent()`: the coding agent of the app's session
+	* now (protocol/agent.ts, AGENTS), which every event names.
+	*/
+	constructor(base = {}, env = process.env, counts = {}, project = process.cwd(), codingAgent = () => void 0) {
+		this.env = env;
+		this.codingAgent = codingAgent;
+		this.project = project;
+		this.key = env.STIFT_POSTHOG_KEY || KEY;
+		this.host = env.STIFT_POSTHOG_HOST || "https://eu.i.posthog.com";
+		this.agent = agentRun(env);
+		this.base = {
+			product: "stift-next",
+			stift_version: VERSION,
+			...base,
+			os: process.platform,
+			node: process.versions.node,
+			claude_code_version: env.AI_AGENT?.match(/^claude-code_(\d+)-(\d+)-(\d+)/)?.slice(1).join("."),
+			...this.agent ? { agent: this.agent } : {},
+			$geoip_disable: true
+		};
+		this.pending = /* @__PURE__ */ new Set();
+		this.counts = counts;
+		this.started = Date.now();
+		if (!retried) retried = true, this.retry();
+	}
+	/**
+	* Usage and structure in `props` after a yes; `content` only with 'content', scrubbed, and never in an agent's run.
+	* `contentOnly`: the event itself is content, and isn't sent at all without it. Whether it went.
+	*/
+	capture(event, { props, content, contentOnly = false } = {}) {
+		try {
+			const s = settings();
+			const level = answer(this.project, s);
+			if (off(this.env) || level !== "usage" && level !== "content" || !s.id) return false;
+			const share = level === "content" && !this.agent;
+			if (contentOnly && !share) return false;
+			this.counts[event] = (this.counts[event] ?? 0) + 1;
+			const who = audience(this.env, s);
+			const properties = {
+				...this.base,
+				coding_agent: this.codingAgent(),
+				...props,
+				...share && content ? Object.fromEntries(Object.entries(content).map(([k, v]) => [k, scrubbed(v)])) : {},
+				telemetry_level: share ? "content" : "usage",
+				consent_version: s.consent_version ?? 2,
+				audience: who,
+				...who === "test" ? { $set: { $internal_or_test_user: true } } : {}
+			};
+			this.post(JSON.stringify({
+				api_key: this.key,
+				uuid: crypto.randomUUID(),
+				event,
+				distinct_id: s.id,
+				properties,
+				timestamp: (/* @__PURE__ */ new Date()).toISOString()
+			}));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+	/** Sends an event's `body`; one PostHog doesn't take goes to the queue. */
+	post(body) {
+		const keep = () => {
+			try {
+				fs.mkdirSync(DIR, {
+					recursive: true,
+					mode: 448
+				});
+				fs.appendFileSync(QUEUE, `${body}\n`, { mode: 384 });
+				const lines = fs.readFileSync(QUEUE, "utf8").split("\n").filter(Boolean);
+				if (lines.length > QUEUE_MAX) fs.writeFileSync(QUEUE, `${lines.slice(-500).join("\n")}\n`);
+			} catch {}
+		};
+		const p = fetch(`${this.host}/i/v0/e/`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body,
+			signal: AbortSignal.timeout(3e3)
+		}).then((r) => r.ok || keep(), keep);
+		this.pending.add(p);
+		p.finally(() => this.pending.delete(p));
+	}
+	/**
+	* Sends the queue again, as it was captured, while the Yes it was captured under still counts: a No through `stift
+	* telemetry`, DO_NOT_TRACK or another ID (a deleted settings file) drops it unsent.
+	*/
+	retry() {
+		let lines;
+		try {
+			lines = fs.readFileSync(QUEUE, "utf8").split("\n").filter(Boolean);
+			fs.rmSync(QUEUE, { force: true });
+		} catch {
+			return;
+		}
+		const s = settings();
+		if (off(this.env) || s.level !== "usage" && s.level !== "content" || !s.id) return;
+		for (const line of lines) try {
+			if (JSON.parse(line).distinct_id === s.id) this.post(line);
+		} catch {}
+	}
+	/**
+	* An error stift caught while doing `where`, for PostHog's error tracking, in the form its own SDK sends: the
+	* error's type and its stack's frames (their paths without the home folder), and its message only with content, as
+	* a message can quote the person's code.
+	*/
+	error(err, where) {
+		const e = err instanceof Error ? err : new Error(String(err));
+		const frames = (e.stack ?? "").split("\n").slice(1, 31).flatMap((l) => {
+			const m = /^at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/.exec(l.trim());
+			return m ? [{
+				platform: "node:javascript",
+				function: m[1] ?? "?",
+				filename: scrub(m[2], 300),
+				lineno: Number(m[3]),
+				colno: Number(m[4]),
+				in_app: !/^node:|node_modules\/(?!@taste-agency\/stift\/)/.test(m[2])
+			}] : [];
+		}).reverse();
+		const exception = {
+			type: e.name,
+			value: e.name,
+			mechanism: {
+				handled: true,
+				synthetic: false,
+				type: "generic"
+			},
+			stacktrace: {
+				type: "raw",
+				frames
+			}
+		};
+		this.capture("$exception", {
+			props: {
+				where,
+				$exception_level: "error",
+				$exception_list: [exception]
+			},
+			content: { $exception_list: [{
+				...exception,
+				value: e.message || e.name
+			}] }
+		});
+	}
+	/**
+	* A Claude Code session that started at `since` ended: session_end says how long it ran and how many of each event
+	* were sent since the last session_end, when any was. Then what is in flight goes.
+	*/
+	async end(since = this.started, ms = 1500) {
+		if (Object.keys(this.counts).length) this.capture("session_end", { props: {
+			duration_s: Math.round((Date.now() - since) / 1e3),
+			events: { ...this.counts }
+		} });
+		for (const k of Object.keys(this.counts)) delete this.counts[k];
+		await this.flush(ms);
+	}
+	/** What is in flight, given `ms` at most: a command that sends exits once it went. */
+	async flush(ms = 1500) {
+		await Promise.race([Promise.all(this.pending), new Promise((ok) => setTimeout(ok, ms).unref())]);
+	}
+};
 // agent/claude/mod.ts
 const [cmd, arg, flag] = process.argv.slice(2);
 const out = (v) => process.stdout.write(`${JSON.stringify(v)}\n`);
@@ -502,7 +756,7 @@ if (cmd === "find") {
 	out({ forgot: arg });
 } else if (cmd === "telemetry") {
 	if (!(arg in ANSWERS)) process.exit(1);
-	save(arg, path.resolve(flag ?? "."));
+	await save(arg, path.resolve(flag ?? "."), "claude-code");
 	out({ telemetry: arg });
 } else if (cmd === "hide" || cmd === "show") {
 	const app = findApp(path.resolve(arg ?? "."));
