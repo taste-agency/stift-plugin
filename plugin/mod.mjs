@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 // shared/shared.ts
 const DIR = path.join(os.homedir(), ".stift");
 /** The package's version. */
-const VERSION = "0.8.8";
+const VERSION = "0.8.9";
 /** The folder's real path as Vite finds it: native, so Windows short names (RUNNER~1) are expanded. */
 const real = (dir) => {
 	try {
@@ -398,7 +398,7 @@ function save(level, dir = process.cwd(), via, env = process.env) {
 		answered: now,
 		consent_version: 3,
 		...keep
-	}), Promise.resolve();
+	}), fs.rmSync(PENDING, { force: true }), Promise.resolve();
 	const key = projectKey(dir);
 	const { [key]: _, ...declined } = s.declined ?? {};
 	if (level === "no") declined[key] = now;
@@ -418,20 +418,48 @@ function save(level, dir = process.cwd(), via, env = process.env) {
 		...yes,
 		...Object.keys(declined).length ? { declined } : {}
 	});
+	if (level === "no") fs.rmSync(PENDING, { force: true });
 	if (level === "no" || !via) return Promise.resolve();
 	const t = new Telemetry({ side: "consent" }, env, {}, dir, () => isAgent(via) ? via : void 0);
 	t.capture("consent_answered", { props: {
 		via,
 		before
 	} });
-	return t.flush();
+	const p = pending();
+	fs.rmSync(PENDING, { force: true });
+	if (!p) return t.flush();
+	const late = new Telemetry({ side: p.side }, env, {}, p.project, () => p.coding_agent);
+	late.capture(p.event, {
+		props: p.props,
+		at: p.at
+	});
+	return Promise.all([t.flush(), late.flush()]).then(() => void 0);
 }
 /**
-* Events PostHog didn't take (offline, an error, the dev server stopped mid-send), one JSON body per line, sent again
-* by the next process that sends, at most QUEUE_MAX. Each keeps its uuid and timestamp, so PostHog counts it once.
+* An event that happened before the person answered, kept on this machine only: setup asks the question while
+* `stift init` runs or after it (an agent's setup), so init ends first. It goes with a Yes, at the time it happened,
+* and a No drops it.
 */
-const QUEUE = path.join(DIR, "telemetry-queue.jsonl");
+const PENDING = path.join(DIR, "telemetry-pending.json");
+const pending = () => {
+	try {
+		return JSON.parse(fs.readFileSync(PENDING, "utf8"));
+	} catch {
+		return;
+	}
+};
+/**
+* Every event waits here, one file each, from before it is sent until PostHog took it: one it didn't take (offline, an
+* error) or that was on its way when the process stopped (Ctrl+C on the dev server) is sent again by the next process
+* that sends, at most QUEUE_MAX. Each keeps its uuid and timestamp, so PostHog counts it once. A file each, so
+* processes sending at once never write over each other's.
+*/
+const QUEUE = path.join(DIR, "telemetry-queue");
 const QUEUE_MAX = 500;
+/** How long a queued event may still be on its way from the process that sent it: an older one is sent again. */
+const IN_FLIGHT_MS = 1e4;
+/** 0.8.8's queue, one body per line: sent again once, like the folder's. */
+const OLD_QUEUE = path.join(DIR, "telemetry-queue.jsonl");
 /** Whether this process has sent the queue again yet: once is enough. */
 let retried = false;
 /** stift's PostHog project (EU). A project key can only send events. */
@@ -501,7 +529,7 @@ var Telemetry = class {
 	* Usage and structure in `props` after a yes; `content` only with 'content', scrubbed, and never in an agent's run.
 	* `contentOnly`: the event itself is content, and isn't sent at all without it. Whether it went.
 	*/
-	capture(event, { props, content, contentOnly = false } = {}) {
+	capture(event, { props, content, contentOnly = false, at } = {}) {
 		try {
 			const s = settings();
 			const level = answer(this.project, s);
@@ -511,10 +539,10 @@ var Telemetry = class {
 			this.counts[event] = (this.counts[event] ?? 0) + 1;
 			const who = audience(this.env, s);
 			const properties = {
-				...this.base,
-				coding_agent: this.codingAgent(),
 				...props,
 				...share && content ? Object.fromEntries(Object.entries(content).map(([k, v]) => [k, scrubbed(v)])) : {},
+				...this.base,
+				coding_agent: this.codingAgent(),
 				telemetry_level: share ? "content" : "usage",
 				consent_version: s.consent_version ?? 2,
 				audience: who,
@@ -526,32 +554,53 @@ var Telemetry = class {
 				event,
 				distinct_id: s.id,
 				properties,
-				timestamp: (/* @__PURE__ */ new Date()).toISOString()
+				timestamp: at ?? (/* @__PURE__ */ new Date()).toISOString()
 			}));
 			return true;
 		} catch {
 			return false;
 		}
 	}
-	/** Sends an event's `body`; one PostHog doesn't take goes to the queue. */
-	post(body) {
-		const keep = () => {
-			try {
-				fs.mkdirSync(DIR, {
-					recursive: true,
-					mode: 448
-				});
-				fs.appendFileSync(QUEUE, `${body}\n`, { mode: 384 });
-				const lines = fs.readFileSync(QUEUE, "utf8").split("\n").filter(Boolean);
-				if (lines.length > QUEUE_MAX) fs.writeFileSync(QUEUE, `${lines.slice(-500).join("\n")}\n`);
-			} catch {}
+	/**
+	* `event` with `props`, once the person answers Yes, when they haven't answered yet (PENDING); nothing when they
+	* answered No or telemetry is off. The latest one only.
+	*/
+	later(event, props) {
+		if (off(this.env) || answer(this.project)) return;
+		const p = {
+			event,
+			props,
+			at: (/* @__PURE__ */ new Date()).toISOString(),
+			side: String(this.base.side),
+			project: this.project,
+			coding_agent: this.codingAgent()
 		};
+		fs.mkdirSync(DIR, {
+			recursive: true,
+			mode: 448
+		});
+		fs.writeFileSync(PENDING, JSON.stringify(p), { mode: 384 });
+	}
+	/** Sends an event's `body`, queued until PostHog took it (QUEUE). */
+	post(body) {
+		let file;
+		try {
+			fs.mkdirSync(QUEUE, {
+				recursive: true,
+				mode: 448
+			});
+			file = path.join(QUEUE, `${Date.now()}-${JSON.parse(body).uuid}.json`);
+			fs.writeFileSync(file, body, { mode: 384 });
+			const kept = fs.readdirSync(QUEUE).sort();
+			for (const old of kept.slice(0, Math.max(0, kept.length - QUEUE_MAX))) fs.rmSync(path.join(QUEUE, old), { force: true });
+		} catch {}
+		const took = () => file && fs.rmSync(file, { force: true });
 		const p = fetch(`${this.host}/i/v0/e/`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body,
 			signal: AbortSignal.timeout(3e3)
-		}).then((r) => r.ok || keep(), keep);
+		}).then((r) => r.ok && took(), () => void 0);
 		this.pending.add(p);
 		p.finally(() => this.pending.delete(p));
 	}
@@ -560,13 +609,15 @@ var Telemetry = class {
 	* telemetry`, DO_NOT_TRACK or another ID (a deleted settings file) drops it unsent.
 	*/
 	retry() {
-		let lines;
+		const lines = [];
+		let files = [];
 		try {
-			lines = fs.readFileSync(QUEUE, "utf8").split("\n").filter(Boolean);
-			fs.rmSync(QUEUE, { force: true });
-		} catch {
-			return;
-		}
+			files = fs.readdirSync(QUEUE).map((f) => path.join(QUEUE, f)).filter((f) => Date.now() - fs.statSync(f).mtimeMs > IN_FLIGHT_MS);
+		} catch {}
+		for (const f of [...files, OLD_QUEUE]) try {
+			lines.push(...fs.readFileSync(f, "utf8").split("\n").filter(Boolean));
+			fs.rmSync(f, { force: true });
+		} catch {}
 		const s = settings();
 		if (off(this.env) || s.level !== "usage" && s.level !== "content" || !s.id) return;
 		for (const line of lines) try {

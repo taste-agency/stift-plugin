@@ -13,7 +13,7 @@ stift is an alpha. To learn how it's used and to make it better, it can send dat
 
 Everything is sent to the stift team's PostHog project in the EU.
 
-If you close the dialog without an answer, nothing is stored and nothing is sent; `/stift` says so. The Claude Code desktop app shows no such dialog: there nothing is sent until you run `stift telemetry`. Run `stift telemetry` in a project to see your answer there and change it. An event PostHog didn't take (you were offline, say) waits in `~/.stift/telemetry-queue.jsonl`, at most 500 of them, and goes with the next one stift sends, unless you answered No since. Answers are kept on this machine in `~/.stift/telemetry.json`, a No under a hash of the project's folder, so the file names no project. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one sets stift up, nothing is sent until you answer yourself.
+If you close the dialog without an answer, nothing is stored and nothing is sent; `/stift` says so. The Claude Code desktop app shows no such dialog: there nothing is sent until you run `stift telemetry`. Run `stift telemetry` in a project to see your answer there and change it. Each event waits in `~/.stift/telemetry-queue/` until PostHog took it, at most 500 of them: one it didn't take (you were offline, say) or one still on its way when you stopped the dev server goes the next time stift sends, unless you answered No since. When `stift init` runs before you answered, as when `/stift` asks while it sets stift up, what it would send about that setup is kept in `~/.stift/telemetry-pending.json`: it goes with your Yes, and a No deletes it. Answers are kept on this machine in `~/.stift/telemetry.json`, a No under a hash of the project's folder, so the file names no project. An agent (Amp, Claude Code with `-p` or the Agent SDK, CI) can't answer for you: when one sets stift up, nothing is sent until you answer yourself.
 
 An answer given to stift's earlier question stays as it was: *Usage counts* sends usage and structure only, never content, and *Usage counts and your comments* sends what a Yes sends. Each event says which question's wording its answer was given to.
 
@@ -26,6 +26,15 @@ An answer given to stift's earlier question stays as it was: *Usage counts* send
 - **Who sent it:** every event says whether it came from a test run, from the stift team, or from anyone else, so the team can leave its own runs out. A test run is one an agent drives (Amp, Claude Code with `-p` or the Agent SDK, CI), marked with which agent it was, or one that sends to another PostHog project, as stift's tests do. The team's runs come from a person in a stift source checkout, or on a machine the team marked with `stift telemetry --internal`. Runs an agent drives never send comment text, whatever you answered.
 
 Before sending, stift removes text that looks like secrets or credentials, email addresses, URLs and home folder paths from content, and shortens long text. Don't put secrets into comments anyway.
+
+## Names
+
+What the data above is called in PostHog, to look it up by:
+
+- **Events:** `consent_answered`, `setup`, `session_start`, `session_end`, `connect`, `comment_created`, `comment_held`, `comment_outcome`, `wake_requeued`, `text_edit`, `image_replaced`, `files_attached`, `element_changed`, `undo`, `redo`, `$exception`.
+- **On every event:** `product` (always `stift-next`), `stift_version`, `coding_agent` (the session's coding agent, such as `claude-code`, `codex` or `pi`, once one is known), `audience` (`external`, `internal` or `test`), `agent` (only on a test run: the agent that drives it, such as `amp` or `ci`), `side` (the part of stift that sent it), `os`, `node`, `claude_code_version` (when Claude Code started the process), `telemetry_level`, `consent_version` and `$geoip_disable`.
+
+The random ID is each event's `distinct_id`. The dev server's events and `setup` also name the build tool, as `framework`, and `connect` names the agent it opened as `connect_agent`.
 
 ## What for
 
