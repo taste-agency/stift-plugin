@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 // shared/shared.ts
 const DIR = path.join(os.homedir(), ".stift");
 /** The package's version. */
-const VERSION = "0.8.9";
+const VERSION = "0.8.10";
 /** The folder's real path as Vite finds it: native, so Windows short names (RUNNER~1) are expanded. */
 const real = (dir) => {
 	try {
@@ -489,12 +489,13 @@ function scrub(text, max = 4e3) {
 const scrubbed = (v) => typeof v === "string" ? scrub(v) : Array.isArray(v) ? v.map(scrubbed) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubbed(x)])) : v;
 /**
 * Who sends an event: `test` for a run no person drives (an agent, CI) or one with its own PostHog key, as tests have;
-* `internal` for the stift team, a person in a source checkout or on a machine marked with `stift telemetry --internal`;
-* `external` for anyone else.
+* `internal` for the stift team, a person in a source checkout or on a machine marked with `stift telemetry --internal`,
+* or a run with STIFT_INTERNAL=1: the team's live checks clear the agent's variables to pass as a person, from an
+* installed package and a fresh ~/.stift, so neither of the others reaches them; `external` for anyone else.
 */
 function audience(env, s, checkout = CHECKOUT) {
 	if (agentRun(env) || env.STIFT_POSTHOG_KEY) return "test";
-	return checkout || s.internal === true ? "internal" : "external";
+	return checkout || s.internal === true || env.STIFT_INTERNAL === "1" ? "internal" : "external";
 }
 var Telemetry = class {
 	/**
