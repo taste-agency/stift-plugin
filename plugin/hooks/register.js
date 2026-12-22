@@ -11,7 +11,7 @@ const TOKEN_HEADER = "x-stift-token";
 */
 const cancelNote = (n, ran) => `stift: the user canceled comment ${commentTag(n)} from the page${ran ? ", and stift put the files back as they were before it" : ""}. It is no longer asked for: don't make or continue that change, and don't mention it.`;
 /** NEXT with its query, as the mod polls it. */
-const nextPath = (q) => `${NEXT}?session=${encodeURIComponent(q.session)}&dir=${encodeURIComponent(q.dir)}${q.cancel ? "&cancel=1" : ""}${q.agent ? `&agent=${encodeURIComponent(q.agent)}` : ""}`;
+const nextPath = (q) => `${NEXT}?session=${encodeURIComponent(q.session)}&dir=${encodeURIComponent(q.dir)}${q.cancel ? "&cancel=1" : ""}${q.agent ? `&agent=${encodeURIComponent(q.agent)}` : ""}${q.at ? `&at=${q.at.join(",")}` : ""}`;
 /**
 * The tag that opens a comment's part of a turn's prompt (comments.ts, take) and names it in the mod's note when it is
 * cancelled: the mod knows a turn is the comment's by finding it in the turn's text (register.ts, turn.start).
@@ -22,6 +22,33 @@ const commentTag = (n) => `stift #${n}`;
 * (docs/voice.md), since Claude Code shows a plugin's prompt after its own ❯ like the person's.
 */
 const commentPrompt = (line) => `✏️ ${line}`;
+/**
+* The comments a mod was handed that aren't over for the dev server yet. The dev server can go away at any moment (it
+* restarts when its config changes), with an answer or a report on its way, and it takes the comment at work up again
+* from disk. So what ends a comment, its turn's End or the Cancel that stopped it, is reported until the dev server has
+* it, and each poll says which comments the mod has (NextQuery `at`). Without either, that comment stays at work
+* forever, and those behind it wait.
+*/
+function handed() {
+	const has = /* @__PURE__ */ new Set();
+	let unheard = [];
+	/** Comments `n` are over, as `e` says. */
+	const over = async (n, e, send) => void (await send(e) ? n.forEach((x) => has.delete(x)) : unheard.push({
+		n,
+		e
+	}));
+	return {
+		take: (n) => n.forEach((x) => has.add(x)),
+		over,
+		/** Before each poll: reports again what the dev server didn't get, then says which comments the mod has. */
+		async at(send) {
+			for (const { n, e } of unheard.splice(0)) await over(n, e, send);
+			return [...has];
+		},
+		/** Another session: it was handed nothing. */
+		clear: () => (has.clear(), unheard = [])
+	};
+}
 const str = (v) => typeof v === "string";
 const obj = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : void 0;
 /** A poll's answer as the mod takes it: a NextAnswer, with `text` (and `line`) only when it is a brief. */
@@ -95,6 +122,7 @@ let settingUp = false;
 let interrupted = null;
 let restartAt = null;
 let hidden = false;
+const comments = handed();
 let hookless = false;
 /**
 * The band while this copy of the plugin runs without an install (mod.ts find, `unkept`), in place of what it says
@@ -134,8 +162,10 @@ const modFile = () => `${home}/.stift/sessions/mod-${sid}`;
 /**
 * Reports to the dev server what the session does (agent.ts).
 */
-async function post($, body) {
-	if (!target) return {};
+const post = async ($, body) => await send($, body) ?? {};
+/** `post`, or null when the dev server didn't get it. */
+async function send($, body) {
+	if (!target) return null;
 	try {
 		const r = await $.http.fetch(`${target.api}${SESSION}`, {
 			method: "POST",
@@ -148,9 +178,9 @@ async function post($, body) {
 				...body
 			})
 		});
-		return r.ok ? JSON.parse(r.text || "{}") : {};
+		return r.ok ? JSON.parse(r.text || "{}") : null;
 	} catch {
-		return {};
+		return null;
 	}
 }
 /**
@@ -216,13 +246,16 @@ function older(a, b) {
 /** One long poll at a time; each ends with comments or after 20 s, and the next starts at once. */
 async function listen($, mine, failures) {
 	if (mine !== loop || !target) return;
+	const at = await comments.at((e) => send($, e));
+	if (mine !== loop || !target) return;
 	let r;
 	try {
 		r = await $.http.fetch(`${target.api}${nextPath({
 			session: sid,
 			dir: target.project,
 			cancel: true,
-			agent: "claude-code"
+			agent: "claude-code",
+			at
 		})}`, { headers: { [TOKEN_HEADER]: target.token } });
 	} catch {
 		r = null;
@@ -259,6 +292,7 @@ const listened = ($) => !unsent.length && band($, listeningLine({}));
 */
 async function hand($, c) {
 	pending = c;
+	comments.take(c.n);
 	const hook = !!c.line && !hookless && await $.fs.write(briefFile(), JSON.stringify({
 		n: c.n[0],
 		text: c.text
@@ -300,11 +334,14 @@ async function told($, n, ran) {
 */
 async function cancel($, n) {
 	const has = (c) => !!c?.n.includes(n);
-	const answer = (a) => post($, {
-		kind: "cancel",
-		n,
-		...a
-	});
+	const answer = async (a) => {
+		const e = {
+			kind: "cancel",
+			n,
+			...a
+		};
+		await (a.ok ? comments.over([n], e, (x) => send($, x)) : post($, e));
+	};
 	if (has(commentTurn) || has(pending)) {
 		const c = has(commentTurn) ? commentTurn : pending;
 		if (c.typed) return answer({
@@ -359,6 +396,7 @@ function register(on) {
 		target = null;
 		commentTurn = null;
 		pending = null;
+		comments.clear();
 		state = null;
 		sid = await $.session.id();
 		home = await $.env.get("HOME") ?? await $.env.get("USERPROFILE") ?? "";
@@ -449,6 +487,7 @@ function register(on) {
 			numLines: res.numLines,
 			numFiles: res.numFiles
 		};
+		const failed = out?.deny !== void 0 || out?.isError === true;
 		post($, {
 			kind: "tool",
 			phase: "post",
@@ -456,7 +495,7 @@ function register(on) {
 			id,
 			input,
 			comment,
-			failed: out?.deny !== void 0 || out?.isError === true,
+			failed,
 			response
 		});
 		return out;
@@ -484,21 +523,23 @@ function register(on) {
 					if (interrupted !== n) return;
 					interrupted = null;
 					ended.push(...n), ended.splice(0, ended.length - 20);
-					post($, {
+					comments.over(n, {
 						kind: "end",
 						comment: true,
 						turn: e.turnId,
+						n,
 						stale: true
-					});
+					}, (x) => send($, x));
 					listened($);
 				});
-			} else post($, {
+			} else comments.over(n, {
 				kind: "end",
 				comment: true,
 				turn: e.turnId,
+				n,
 				failed: e.reason === "error",
 				last: e.answer?.slice(-4e3)
-			});
+			}, (x) => send($, x));
 		} else if (target) post($, {
 			kind: "end",
 			comment: false,
@@ -676,7 +717,7 @@ async function setup($, e) {
 		const url = r.url ?? found?.url;
 		if (url && !r.restart) await node($, ["open", url]);
 		const now = found ?? f;
-		const tele = !now || now.telemetryOff ? null : now.telemetry === null ? "You didn't answer the telemetry question here, so nothing is sent. Run `npx stift telemetry` in a terminal to answer it." : `${SENDS[now.telemetry] ?? ""} Run \`npx stift telemetry\` to change that.`;
+		const tele = !now || now.telemetryOff ? null : now.telemetry === null ? "You didn't answer the telemetry question, so nothing is sent. Run `npx stift telemetry` in a terminal to answer it." : `${SENDS[now.telemetry] ?? ""} Run \`npx stift telemetry\` to change that.`;
 		const head = r.restart ? `Restart your dev server on ${host(r.restart)} so it loads the new stift. Until then, comments still reach this session, and stift notices the restart by itself.` : url ? `✏️ is running on ${host(url)}. Press C on anything on the page to leave a comment, and Claude makes the edit from here.` : "stift is set up. Start your dev server as usual, and stift shows on its page.";
 		const text = [...surface === "terminal" && (e?.presentation?.columns ?? 0) >= 40 ? [
 			"",
@@ -703,9 +744,9 @@ async function setup($, e) {
 }
 /** What is sent now, in a sentence: as telemetry.ts SENDS says it (a mod can't import a file that imports Node). */
 const SENDS = {
-	no: "You answered No, so nothing is sent from this project.",
-	usage: "stift sends its team usage counts.",
-	content: "stift sends its team usage data and your comments."
+	no: "You answered No, so nothing is sent.",
+	usage: "stift sends the stift team how you use it, without your comments.",
+	content: "stift sends the stift team how you use it, including your comments."
 };
 /** `stift init`'s RESULT line: { url, restart, notes, todo }, or null when it printed none. */
 function result(lines) {
@@ -731,10 +772,6 @@ async function askTelemetry($, f) {
 		header: "stift"
 	}).catch(() => null);
 	const level = Object.keys(f.answers).find((k) => f.answers[k] === picked);
-	if (level) await node($, [
-		"telemetry",
-		level,
-		f.project
-	]);
+	if (level) await node($, ["telemetry", level]);
 }
 export { PACKAGE_MIN, register };
