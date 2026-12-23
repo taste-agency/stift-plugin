@@ -85,7 +85,7 @@ function writeHidden(app, hidden) {
 var DIR, VERSION, real, projectFile, PACKAGE, appDirs, usesStift, hiddenFile, host, modMark;
 var init_shared = __esmMin((() => {
 	DIR = path.join(os.homedir(), ".stift");
-	VERSION = "0.8.13";
+	VERSION = "0.8.14";
 	real = (dir) => {
 		try {
 			return fs.realpathSync.native(dir);
@@ -150,26 +150,34 @@ async function switchHidden(app, hidden) {
 	writeHidden(m ? appOf(m.root) : app, hidden);
 	return { url: m?.url ?? null };
 }
-/** The app in the project at `dir`: the first of its folders whose package.json lists stift (as usesStift looks), with that package.json. */
+/**
+* The app in the project at `dir`: the first of its folders whose package.json lists stift (as usesStift looks), with that
+* package.json. Else a site stift runs beside now (build/site), which lists nothing.
+*/
 function findApp$1(dir) {
 	const app = appDirs(dir).find(listsStift);
-	return app ? {
+	if (app) return {
 		dir: real(app),
 		pkg: read(path.join(app, "package.json"))
+	};
+	const site = outside(dir) ? void 0 : markers(real(dir))[0];
+	return site ? {
+		dir: site.root,
+		pkg: null
 	} : null;
 }
 /** The dev server running for `app` (its root is the app's folder or one inside it, as Vite's `root` can be): its marker, or null. */
 async function running(app) {
+	for (const m of markers(app)) if (await listens(m.url)) return m;
+	return null;
+}
+/** The markers of the processes that run for the folder `dir` or one inside it. */
+function markers(dir) {
 	let names = [];
 	try {
 		names = fs.readdirSync(DIR).filter((n) => n.endsWith(".dev"));
 	} catch {}
-	for (const name of names) {
-		const m = read(path.join(DIR, name));
-		if (!m?.root || !(m.root === app || m.root.startsWith(app + path.sep)) || !alive(m.pid)) continue;
-		if (await listens(m.url)) return m;
-	}
-	return null;
+	return names.map((name) => read(path.join(DIR, name))).filter((m) => !!m?.root && (m.root === dir || m.root.startsWith(dir + path.sep)) && alive(m.pid));
 }
 /** The package manager: by the nearest lockfile from the app up to the repository's top, then package.json's packageManager, then npm. */
 function packageManager$1(app, pkg) {

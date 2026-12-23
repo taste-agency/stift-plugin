@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 // shared/shared.ts
 const DIR = path.join(os.homedir(), ".stift");
 /** The package's version. */
-const VERSION = "0.8.13";
+const VERSION = "0.8.14";
 /** The folder's real path as Vite finds it: native, so Windows short names (RUNNER~1) are expanded. */
 const real = (dir) => {
 	try {
@@ -121,12 +121,20 @@ async function switchHidden(app, hidden) {
 	writeHidden(m ? appOf(m.root) : app, hidden);
 	return { url: m?.url ?? null };
 }
-/** The app in the project at `dir`: the first of its folders whose package.json lists stift (as usesStift looks), with that package.json. */
+/**
+* The app in the project at `dir`: the first of its folders whose package.json lists stift (as usesStift looks), with that
+* package.json. Else a site stift runs beside now (build/site), which lists nothing.
+*/
 function findApp(dir) {
 	const app = appDirs(dir).find(listsStift);
-	return app ? {
+	if (app) return {
 		dir: real(app),
 		pkg: read(path.join(app, "package.json"))
+	};
+	const site = outside(dir) ? void 0 : markers(real(dir))[0];
+	return site ? {
+		dir: site.root,
+		pkg: null
 	} : null;
 }
 /** Whether something accepts connections at `url`'s host and port: a marker whose pid now belongs to another process doesn't. */
@@ -146,16 +154,16 @@ const listens = (url) => new Promise((done) => {
 });
 /** The dev server running for `app` (its root is the app's folder or one inside it, as Vite's `root` can be): its marker, or null. */
 async function running(app) {
+	for (const m of markers(app)) if (await listens(m.url)) return m;
+	return null;
+}
+/** The markers of the processes that run for the folder `dir` or one inside it. */
+function markers(dir) {
 	let names = [];
 	try {
 		names = fs.readdirSync(DIR).filter((n) => n.endsWith(".dev"));
 	} catch {}
-	for (const name of names) {
-		const m = read(path.join(DIR, name));
-		if (!m?.root || !(m.root === app || m.root.startsWith(app + path.sep)) || !alive(m.pid)) continue;
-		if (await listens(m.url)) return m;
-	}
-	return null;
+	return names.map((name) => read(path.join(DIR, name))).filter((m) => !!m?.root && (m.root === dir || m.root.startsWith(dir + path.sep)) && alive(m.pid));
 }
 const LOCKS = [
 	["pnpm-lock.yaml", "pnpm"],
