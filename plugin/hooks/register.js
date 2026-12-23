@@ -59,7 +59,8 @@ function readNext(body) {
 		...str(a.text) && a.text && {
 			text: a.text,
 			n: Array.isArray(a.n) ? a.n.filter(Number.isInteger) : [],
-			...str(a.line) && a.line && { line: a.line }
+			...str(a.line) && a.line && { line: a.line },
+			...str(a.by) && a.by && { by: a.by }
 		},
 		wait: a.wait === true,
 		other: a.other === true,

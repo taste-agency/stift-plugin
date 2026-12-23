@@ -85,7 +85,7 @@ function writeHidden(app, hidden) {
 var DIR, VERSION, real, projectFile, PACKAGE, appDirs, usesStift, hiddenFile, host, modMark;
 var init_shared = __esmMin((() => {
 	DIR = path.join(os.homedir(), ".stift");
-	VERSION = "0.8.11";
+	VERSION = "0.8.12";
 	real = (dir) => {
 		try {
 			return fs.realpathSync.native(dir);
@@ -115,7 +115,7 @@ var devserver_exports = /* @__PURE__ */ __exportAll({
 	stop: () => stop,
 	switchHidden: () => switchHidden
 });
-/** Called by the dev server once it listens at `url`: writes its marker, with `extra` ({ api, token }). Returns what takes it out again. */
+/** Called by the dev server once it listens at `url`: writes its marker, with `extra` ({ api, token, guards }). Returns what takes it out again. */
 function serving(root, url, extra) {
 	const file = markerFile(root);
 	const gone = () => {
