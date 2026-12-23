@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 // shared/shared.ts
 const DIR = path.join(os.homedir(), ".stift");
 /** The package's version. */
-const VERSION = "0.8.12";
+const VERSION = "0.8.13";
 /** The folder's real path as Vite finds it: native, so Windows short names (RUNNER~1) are expanded. */
 const real = (dir) => {
 	try {
